@@ -1,0 +1,12 @@
+# Entorno virtual de Python (cada compañero crea el suyo en su portátil)
+.venv/
+venv/
+env/
+
+# Caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Vídeos originales pesados (se guardan en local, no se suben a GitHub para no superar el límite de tamaño)
+videos/*.mp4
