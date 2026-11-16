@@ -1,10 +1,10 @@
-# P3 - Captura de Dataset de Vocales LSE (A, E, I, O, U)
+# AprendizajeAutoTrabajoVocales - Captura de Dataset LSE (A, E, I, O, U)
 
 Sistema automático en Python (**OpenCV + MediaPipe Hands**) para capturar y etiquetar nuestro propio dataset de imágenes de las cinco vocales de la Lengua de Signos Española (**A, E, I, O, U**), recortadas automáticamente a la región de la mano (**ROI de `224x224` píxeles**) listas para entrenar la red neuronal convolucional (CNN).
 
 ---
 
-## 📋 1. Requisitos previos
+## 1. Requisitos previos
 
 1. Tener instalado **Visual Studio Code (VS Code)**.
 2. Tener instalado **Python 3.10** (recomendado para compatibilidad directa con MediaPipe Hands).
@@ -16,7 +16,7 @@ Sistema automático en Python (**OpenCV + MediaPipe Hands**) para capturar y eti
 
 ---
 
-## 🚀 2. Pasos para instalar el proyecto en tu portátil (solo la primera vez)
+## 2. Pasos para instalar el proyecto en tu portátil (solo la primera vez)
 
 Abre una terminal en VS Code dentro de la carpeta del proyecto y ejecuta estos **3 comandos**:
 
@@ -35,7 +35,7 @@ pip install -r requirements.txt
 
 ---
 
-## 👤 3. ¡MUY IMPORTANTE! Poner tu nombre antes de capturar
+## 3. IMPORTANTE: Poner tu nombre antes de capturar
 
 Para que no se pisen los nombres de las imágenes cuando los 4 subamos nuestras fotos a GitHub, **cada uno debe poner su nombre en `config.py`** antes de empezar:
 
@@ -48,15 +48,15 @@ Para que no se pisen los nombres de las imágenes cuando los 4 subamos nuestras 
 
 ---
 
-## 🎥 4. Cómo ejecutar el programa y cómo funciona
+## 4. Cómo ejecutar el programa y cómo funciona
 
-Ejecuta **`main.py`** dándole al botón **Run (▶)** arriba a la derecha en VS Code o escribiendo en la terminal:
+Ejecuta **`main.py`** dándole al botón **Run** arriba a la derecha en VS Code o escribiendo en la terminal:
 
 ```powershell
 python main.py
 ```
 
-### ¿Qué hace el programa automáticamente?
+### Qué hace el programa automáticamente
 1. Abre la webcam y detecta los **21 puntos de tu mano** con MediaPipe.
 2. Dibuja un **recuadro verde cuadrado (ROI)** siguiendo tu mano.
 3. En la esquina superior derecha muestra una **miniatura** de lo que realmente se va a guardar: un recorte limpio de `224x224` píxeles (sin puntos ni líneas pintadas encima), centrado solo en tu mano para que la CNN aprenda el gesto y no el fondo de tu habitación.
@@ -75,7 +75,7 @@ python main.py
 
 ---
 
-## 🎯 5. Cómo vamos a capturar el Dataset (Objetivo del grupo)
+## 5. Cómo vamos a capturar el Dataset (Objetivo del grupo)
 
 Cada uno de los **4 integrantes** hará **2 tandas de 100 fotos por cada vocal** (`200` fotos por vocal por persona = **800 fotos por vocal en total**):
 
@@ -88,10 +88,10 @@ Cada uno de los **4 integrantes** hará **2 tandas de 100 fotos por cada vocal**
 
 ---
 
-## 📁 6. Estructura del proyecto
+## 6. Estructura del proyecto
 
 ```text
-Trabajo/
+AprendizajeAutoTrabajoVocales/
 ├── main.py                 # Programa principal (ejecutar este archivo)
 ├── config.py               # Configuración (cambiar aquí USUARIO = "tu_nombre")
 ├── requirements.txt        # Dependencias del proyecto
@@ -113,7 +113,7 @@ Trabajo/
 
 ---
 
-## 🔄 7. Subir tus capturas a GitHub
+## 7. Subir tus capturas a GitHub
 
 Cuando termines tus capturas:
 
@@ -123,4 +123,4 @@ git add dataset/ metadata/
 git commit -m "Añadidas capturas de vocales de TU_NOMBRE"
 git push
 ```
-*(Antes de hacer `git push`, acuérdate de no subir cambios en `config.py` con tu nombre o déjalo listo, y hacer `git pull` primero para traer las fotos que hayan subido los demás).*
+*(Antes de hacer `git push`, acuérdate de hacer `git pull` primero para traer las fotos que hayan subido los demás).*
