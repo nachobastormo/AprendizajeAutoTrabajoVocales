@@ -77,13 +77,18 @@ python main.py
 
 ## 5. Cómo vamos a capturar el Dataset (Objetivo del grupo)
 
-Cada uno de los **4 integrantes** hará **2 tandas de 100 fotos por cada vocal** (`200` fotos por vocal por persona = **800 fotos por vocal en total**):
+Cada uno de los **4 integrantes** hará **2 tandas de 100 fotos por cada vocal** (`200` fotos por vocal por persona = **800 fotos por vocal en total**).
 
-1. Ejecuta `main.py`.
+Para conseguir una buena **variabilidad lumínica** y que la CNN funcione en cualquier entorno:
+- **1ª tanda (100 fotos, del `0001` al `0100`)**: Con **buena iluminación** (luz encendida o luz natural clara).
+- **2ª tanda (100 fotos, del `0101` al `0200`)**: Con **poca luz / distinta iluminación** (luz apagada, persiana bajada o cambiando la orientación respecto a la luz, siempre que MediaPipe siga detectando la mano).
+
+### Pasos recomendados:
+1. Ejecuta `main.py` con **buena luz**.
 2. Pon la mano haciendo el signo de la **vocal A** (consulta la imagen del enunciado: puño cerrado con el pulgar pegado al lateral).
-3. Pulsa **`A`** y, mientras llega de `0` a `100`, mueve suavemente la mano (acércala un poco, aléjala un poco, gira levemente la muñeca) procurando que tu cara no quede justo detrás de la mano.
-4. Cuando llegue a `100/100`, cambia ligeramente de posición/luz (o descansa), pulsa **`R`** y vuelve a pulsar **`A`** para hacer tu segunda tanda (se guardarán de la `0101` a la `0200`).
-5. Repite lo mismo con las vocales **`E`**, **`I`**, **`O`** y **`U`**.
+3. Pulsa **`A`** y, mientras llega de `0` a `100`, mueve suavemente la mano (acércala un poco, aléjala un poco, inclina levemente la muñeca) procurando que tu cara no quede justo detrás de la mano.
+4. Haz lo mismo para la 1ª tanda de **`E`**, **`I`**, **`O`** y **`U`** (100 fotos de cada una con buena luz).
+5. Cambia la iluminación (**poca luz / distinta luz**), pulsa **`R`** en cada vocal (o vuelve a abrir el programa) y captura la **2ª tanda** de **`A`**, **`E`**, **`I`**, **`O`** y **`U`** (se guardarán automáticamente de la `0101` a la `0200` sin borrar las primeras).
 6. Pulsa **`Q`** para salir.
 
 ---
@@ -115,7 +120,7 @@ AprendizajeAutoTrabajoVocales/
 
 ## 7. Subir tus capturas a GitHub
 
-Cuando termines tus capturas:
+Cuando termines tus 200 capturas de cada vocal, ejecuta en la terminal:
 
 ```powershell
 git pull
