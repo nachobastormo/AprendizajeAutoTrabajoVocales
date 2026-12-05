@@ -1,18 +1,17 @@
 """Demo en tiempo real con webcam para los 3 modelos CNN de vocales LSE.
 
 Características:
-- Carga los 3 modelos entrenados desde `modelos/*.keras`.
-- Cambio instantáneo en vivo con las teclas:
+- ROI automático de MediaPipe por defecto (idéntico al usado al capturar el dataset).
+- Carga bajo demanda (lazy loading): al iniciar solo carga el modelo inicial y
+  carga los otros al pulsar `1`, `2` o `3` por primera vez.
+- Inferencia compilada con `@tf.function` y ejecutada en un hilo en segundo plano
+  para mantener la webcam, MediaPipe y los controles de teclado siempre fluidos.
+- Controles en la ventana de la cámara:
     `1` -> CNN Propia
     `2` -> MobileNetV2
     `3` -> ResNet50
-    `M` -> Alternar entre ROI fijo en pantalla (por defecto) y ROI automático MediaPipe
-    `Q` -> Salir
-- Recorta el recuadro cuadrado (ROI), convierte BGR -> RGB, redimensiona a
-  224x224 y aplica exactamente el mismo preprocesamiento de `src/data_pipeline.py`.
-- Suavizado de predicciones mediante media móvil de los últimos 5 frames.
-- Muestra en pantalla: modelo activo, vocal predicha, confianza, barras de
-  probabilidad para A/E/I/O/U, latencia de inferencia (ms) y FPS.
+    `M` -> Alternar entre ROI automático MediaPipe (por defecto) y ROI fijo
+    `Q` / `Esc` -> Salir
 
 Uso desde la raíz del proyecto (con `.venv` activado):
     python src/demo_webcam.py
@@ -21,25 +20,30 @@ Uso desde la raíz del proyecto (con `.venv` activado):
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
 
-import cv2
-import keras
-import numpy as np
-import tensorflow as tf
-
+# Asegurar que la raíz del proyecto sea el directorio de trabajo (evita problemas de rutas con 'º' en Windows)
 RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
+os.chdir(RAIZ_PROYECTO)
 if str(RAIZ_PROYECTO) not in sys.path:
     sys.path.insert(0, str(RAIZ_PROYECTO))
+
+import cv2  # noqa: E402
+import keras  # noqa: E402
+import numpy as np  # noqa: E402
+import tensorflow as tf  # noqa: E402
 
 import config  # noqa: E402
 from src.data_pipeline import obtener_preprocesador  # noqa: E402
 
 CLASES = list(config.VOCALES_VALIDAS)
 VENTANA_SUAVIZADO = 5
+NOMBRE_VENTANA = "Demo LSE - Reconocimiento de Vocales (Keras)"
 
 INFO_MODELOS = {
     "1": {"clave": "cnn_propia", "nombre": "CNN Propia", "archivo": "cnn_propia.keras"},
@@ -48,75 +52,214 @@ INFO_MODELOS = {
 }
 
 
-def cargar_modelos(carpeta_modelos: Path) -> dict[str, dict]:
-    """Carga los modelos disponibles en `modelos/*.keras` y ejecuta un warmup inicial."""
-    cargados: dict[str, dict] = {}
-    dummy = np.zeros((1, config.TAMANO_IMAGEN[0], config.TAMANO_IMAGEN[1], 3), dtype=np.float32)
-
+def detectar_modelos_disponibles(carpeta_modelos: Path) -> dict[str, Path]:
+    """Comprueba qué archivos `.keras` existen en `modelos/` sin cargarlos aún en RAM."""
+    disponibles: dict[str, Path] = {}
     for tecla, meta in INFO_MODELOS.items():
         ruta = carpeta_modelos / meta["archivo"]
-        if not ruta.exists():
+        if ruta.exists():
+            disponibles[tecla] = ruta
+        else:
             print(f"[AVISO] No se encontró {ruta}. La tecla [{tecla}] quedará deshabilitada.")
-            continue
-
-        print(f"Cargando [{tecla}] {meta['nombre']} desde {ruta.name}...")
-        modelo = keras.models.load_model(ruta, compile=False)
-        preprocesar = obtener_preprocesador(meta["clave"])
-
-        # Warmup para evitar picos de latencia en el primer frame al cambiar de modelo
-        _ = modelo(preprocesar(tf.convert_to_tensor(dummy)), training=False)
-
-        cargados[tecla] = {
-            **meta,
-            "modelo": modelo,
-            "preprocesar": preprocesar,
-        }
-
-    if not cargados:
+    if not disponibles:
         raise FileNotFoundError(
             f"No se encontró ningún modelo `.keras` en {carpeta_modelos}. "
             "Entrena primero con `python src/entrenar.py --modelo cnn_propia`."
         )
-    return cargados
+    return disponibles
+
+
+def cargar_modelo_unico(tecla: str, ruta: Path) -> dict:
+    """Carga un modelo `.keras`, compila su inferencia con `@tf.function` y hace warmup."""
+    meta = INFO_MODELOS[tecla]
+    print(f"Cargando [{tecla}] {meta['nombre']} desde {ruta.name}...")
+    t0 = time.perf_counter()
+
+    modelo = keras.models.load_model(ruta, compile=False)
+    preprocesar = obtener_preprocesador(meta["clave"])
+
+    alto, ancho = config.TAMANO_IMAGEN
+
+    @tf.function(input_signature=[tf.TensorSpec(shape=[1, alto, ancho, 3], dtype=tf.float32)])
+    def inferir_rapido(lote_rgb: tf.Tensor) -> tf.Tensor:
+        return modelo(preprocesar(lote_rgb), training=False)
+
+    # Warmup para compilar el grafo antes del primer frame real
+    dummy = tf.zeros((1, alto, ancho, 3), dtype=tf.float32)
+    _ = inferir_rapido(dummy).numpy()
+
+    dt_carga = time.perf_counter() - t0
+    print(f"  -> [{tecla}] {meta['nombre']} listo en {dt_carga:.2f} s.")
+
+    return {
+        **meta,
+        "modelo": modelo,
+        "inferir": inferir_rapido,
+    }
 
 
 def calcular_roi_fijo(ancho: int, alto: int) -> tuple[int, int, int, int]:
     """Calcula un recuadro cuadrado centrado en la zona derecha de la pantalla."""
     lado = int(min(ancho, alto) * 0.62)
     lado = max(224, min(lado, alto - 80))
-    # Colocar el ROI a la derecha para dejar libre el panel HUD izquierdo
     x2 = ancho - 35
     x1 = max(0, x2 - lado)
     y1 = max(55, (alto - lado) // 2)
     y2 = min(alto - 40, y1 + lado)
-    # Asegurar cuadrado exacto
     lado_real = min(x2 - x1, y2 - y1)
     x1 = x2 - lado_real
     y2 = y1 + lado_real
     return (x1, y1, x2, y2)
 
 
-def predecir_roi(
-    recorte_bgr: np.ndarray, entrada_modelo: dict
-) -> tuple[np.ndarray, float, np.ndarray]:
-    """Convierte BGR->RGB, redimensiona a 224x224, preprocesa e infiere con el modelo activo."""
-    recorte_resized_bgr = cv2.resize(
-        recorte_bgr, config.TAMANO_IMAGEN, interpolation=cv2.INTER_LINEAR
-    )
-    recorte_rgb = cv2.cvtColor(recorte_resized_bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
-    lote = np.expand_dims(recorte_rgb, axis=0)
+class MotorInferenciaAsincrono:
+    """
+    Ejecuta la inferencia de Keras en un hilo separado para que la webcam,
+    MediaPipe y la lectura del teclado vayan siempre fluidos sin bloqueos.
+    """
 
-    t0 = time.perf_counter()
-    lote_prep = entrada_modelo["preprocesar"](tf.convert_to_tensor(lote))
-    probs = entrada_modelo["modelo"](lote_prep, training=False).numpy()[0]
-    latencia_ms = (time.perf_counter() - t0) * 1000.0
-    return probs, latencia_ms, recorte_resized_bgr
+    def __init__(self, modelos_disponibles: dict[str, Path], tecla_inicial: str) -> None:
+        self.modelos_disponibles = modelos_disponibles
+        self.modelos_cargados: dict[str, dict] = {}
+        self.tecla_activa = tecla_inicial
+        self.cargando_tecla: str | None = None
+
+        self._lock = threading.Lock()
+        self._evento_trabajo = threading.Event()
+        self._detener = False
+
+        self._roi_pendiente: np.ndarray | None = None
+        self._tecla_solicitada: str | None = None
+        self._version_modelo = 0
+
+        self.historial_probs: deque[np.ndarray] = deque(maxlen=VENTANA_SUAVIZADO)
+        self.historial_ms: deque[float] = deque(maxlen=VENTANA_SUAVIZADO)
+
+        # Cargar el modelo inicial de forma síncrona antes de abrir la ventana
+        self.modelos_cargados[tecla_inicial] = cargar_modelo_unico(
+            tecla_inicial, modelos_disponibles[tecla_inicial]
+        )
+
+        self._hilo = threading.Thread(target=self._bucle_worker, daemon=True)
+        self._hilo.start()
+
+    def solicitar_cambio_modelo(self, nueva_tecla: str) -> None:
+        """Cambia el modelo activo (cargándolo en segundo plano si aún no está en RAM)."""
+        if nueva_tecla not in self.modelos_disponibles:
+            return
+        with self._lock:
+            if nueva_tecla == self.tecla_activa and self.cargando_tecla is None:
+                return
+            self._tecla_solicitada = nueva_tecla
+            self._version_modelo += 1
+            self.historial_probs.clear()
+            self.historial_ms.clear()
+            if nueva_tecla in self.modelos_cargados:
+                self.tecla_activa = nueva_tecla
+                self.cargando_tecla = None
+                self._tecla_solicitada = None
+                print(f"Modelo activo -> [{nueva_tecla}] {INFO_MODELOS[nueva_tecla]['nombre']}")
+            else:
+                self.cargando_tecla = nueva_tecla
+                print(f"Cargando bajo demanda -> [{nueva_tecla}] {INFO_MODELOS[nueva_tecla]['nombre']}...")
+        self._evento_trabajo.set()
+
+    def enviar_roi(self, recorte_bgr: np.ndarray | None) -> None:
+        """Envía el recorte más reciente al worker (descarta frames viejos automáticamente)."""
+        with self._lock:
+            if recorte_bgr is None:
+                self._roi_pendiente = None
+                self.historial_probs.clear()
+            else:
+                self._roi_pendiente = recorte_bgr
+                self._evento_trabajo.set()
+
+    def limpiar_historial(self) -> None:
+        with self._lock:
+            self.historial_probs.clear()
+            self.historial_ms.clear()
+
+    def obtener_estado(self) -> tuple[str, str | None, np.ndarray | None, float, set[str]]:
+        with self._lock:
+            probs = np.mean(self.historial_probs, axis=0) if self.historial_probs else None
+            latencia = float(np.mean(self.historial_ms)) if self.historial_ms else 0.0
+            return (
+                self.tecla_activa,
+                self.cargando_tecla,
+                probs,
+                latencia,
+                set(self.modelos_cargados.keys()),
+            )
+
+    def _bucle_worker(self) -> None:
+        while not self._detener:
+            self._evento_trabajo.wait(timeout=0.05)
+            self._evento_trabajo.clear()
+
+            if self._detener:
+                break
+
+            # 1. Atender primero si hay una carga bajo demanda pendiente
+            with self._lock:
+                tecla_cargar = self._tecla_solicitada
+                self._tecla_solicitada = None
+
+            if tecla_cargar is not None and tecla_cargar not in self.modelos_cargados:
+                try:
+                    entrada = cargar_modelo_unico(
+                        tecla_cargar, self.modelos_disponibles[tecla_cargar]
+                    )
+                    with self._lock:
+                        self.modelos_cargados[tecla_cargar] = entrada
+                        self.tecla_activa = tecla_cargar
+                        self.cargando_tecla = None
+                        self._version_modelo += 1
+                        self.historial_probs.clear()
+                        self.historial_ms.clear()
+                    print(f"Modelo activo -> [{tecla_cargar}] {entrada['nombre']}")
+                except Exception as exc:
+                    print(f"[ERROR] No se pudo cargar el modelo [{tecla_cargar}]: {exc}")
+                    with self._lock:
+                        self.cargando_tecla = None
+                continue
+
+            # 2. Tomar el recorte ROI más reciente
+            with self._lock:
+                if self.cargando_tecla is not None:
+                    continue
+                recorte_bgr = self._roi_pendiente
+                self._roi_pendiente = None
+                tecla_actual = self.tecla_activa
+                version_actual = self._version_modelo
+                entrada_modelo = self.modelos_cargados.get(tecla_actual)
+
+            if recorte_bgr is None or entrada_modelo is None:
+                continue
+
+            recorte_rgb = cv2.cvtColor(recorte_bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
+            lote = np.expand_dims(recorte_rgb, axis=0)
+
+            t0 = time.perf_counter()
+            probs = entrada_modelo["inferir"](tf.convert_to_tensor(lote)).numpy()[0]
+            latencia_ms = (time.perf_counter() - t0) * 1000.0
+
+            with self._lock:
+                if version_actual == self._version_modelo:
+                    self.historial_probs.append(probs)
+                    self.historial_ms.append(latencia_ms)
+
+    def cerrar(self) -> None:
+        self._detener = True
+        self._evento_trabajo.set()
+        self._hilo.join(timeout=1.5)
 
 
 def dibujar_hud(
     frame: np.ndarray,
     tecla_activa: str,
-    modelos_cargados: dict[str, dict],
+    cargando_tecla: str | None,
+    modelos_disponibles: dict[str, Path],
+    modelos_en_ram: set[str],
     probs_suavizadas: np.ndarray | None,
     latencia_ms: float,
     fps: float,
@@ -126,7 +269,7 @@ def dibujar_hud(
 ) -> None:
     """Dibuja el panel informativo, barras de probabilidad, ROI y métricas en vivo."""
     alto, ancho = frame.shape[:2]
-    panel_ancho = min(275, ancho // 2)
+    panel_ancho = min(285, ancho // 2)
 
     # Panel lateral semitransparente
     overlay = frame.copy()
@@ -141,25 +284,36 @@ def dibujar_hud(
     y_cursor = 54
     for tecla in ("1", "2", "3"):
         meta = INFO_MODELOS[tecla]
-        disponible = tecla in modelos_cargados
-        activo = tecla == tecla_activa
-        if activo:
+        disponible = tecla in modelos_disponibles
+        en_ram = tecla in modelos_en_ram
+        activo = tecla == tecla_activa and cargando_tecla is None
+        cargando = tecla == cargando_tecla
+
+        if cargando:
+            color = (0, 210, 255)
+            prefijo = "*"
+            sufijo = " (cargando...)"
+        elif activo:
             color = (80, 235, 120)
             prefijo = ">"
+            sufijo = ""
         elif disponible:
-            color = (185, 190, 195)
+            color = (195, 200, 205) if en_ram else (145, 150, 155)
             prefijo = " "
+            sufijo = "" if en_ram else " (click tecla)"
         else:
-            color = (95, 95, 95)
+            color = (85, 85, 85)
             prefijo = "x"
+            sufijo = ""
+
         cv2.putText(
             frame,
-            f"{prefijo}[{tecla}] {meta['nombre']}",
+            f"{prefijo}[{tecla}] {meta['nombre']}{sufijo}",
             (12, y_cursor),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.52,
+            0.48,
             color,
-            2 if activo else 1,
+            2 if (activo or cargando) else 1,
         )
         y_cursor += 22
 
@@ -167,7 +321,17 @@ def dibujar_hud(
     cv2.line(frame, (12, y_cursor + 2), (panel_ancho - 12, y_cursor + 2), (70, 75, 85), 1)
     y_cursor += 28
 
-    if probs_suavizadas is not None:
+    if cargando_tecla is not None:
+        cv2.putText(
+            frame,
+            f"Cargando {INFO_MODELOS[cargando_tecla]['nombre']}...",
+            (14, y_cursor),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.52,
+            (0, 210, 255),
+            2,
+        )
+    elif probs_suavizadas is not None:
         idx_max = int(np.argmax(probs_suavizadas))
         vocal_pred = CLASES[idx_max]
         confianza = float(probs_suavizadas[idx_max]) * 100.0
@@ -196,7 +360,7 @@ def dibujar_hud(
         )
     else:
         cv2.putText(
-            frame, "Sin mano en ROI", (14, y_cursor), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (0, 200, 255), 2
+            frame, "Sin mano detectada", (14, y_cursor), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 200, 255), 2
         )
 
     # Barras de probabilidad para A, E, I, O, U
@@ -250,20 +414,20 @@ def dibujar_hud(
     )
     cv2.putText(
         frame,
-        f"FPS: {fps:4.1f} | Suavizado: {VENTANA_SUAVIZADO}f",
+        f"FPS camara: {fps:4.1f} | Suavizado: {VENTANA_SUAVIZADO}f",
         (14, y_perf + 34),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.48,
+        0.46,
         (200, 220, 255),
         1,
     )
-    modo_txt = "ROI: MediaPipe Auto" if modo_mediapipe else "ROI: Recuadro Fijo"
+    modo_txt = "ROI: MediaPipe Auto (igual dataset)" if modo_mediapipe else "ROI: Recuadro Fijo"
     cv2.putText(
         frame,
         modo_txt,
         (14, y_perf + 56),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.46,
+        0.43,
         (170, 180, 190),
         1,
     )
@@ -272,7 +436,7 @@ def dibujar_hud(
     if caja_roi is not None:
         x1, y1, x2, y2 = caja_roi
         cv2.rectangle(frame, (x1, y1), (x2, y2), (80, 235, 120), 2)
-        etiqueta_roi = "Coloca la mano aqui (ROI 224x224)" if not modo_mediapipe else "ROI Mano (MediaPipe)"
+        etiqueta_roi = "ROI Mano (MediaPipe)" if modo_mediapipe else "Coloca la mano aqui (ROI Fijo)"
         cv2.putText(
             frame,
             etiqueta_roi,
@@ -283,7 +447,7 @@ def dibujar_hud(
             2,
         )
 
-    # Miniatura del recorte 224x224 que entra a la red (esquina inferior izquierda del panel)
+    # Miniatura del recorte 224x224 que entra a la red (esquina inferior derecha del panel)
     if miniatura_roi is not None and alto >= 440:
         tam_mini = 86
         mini = cv2.resize(miniatura_roi, (tam_mini, tam_mini))
@@ -296,20 +460,22 @@ def dibujar_hud(
     # Barra inferior de controles
     cv2.putText(
         frame,
-        "[1] CNN Propia  [2] MobileNetV2  [3] ResNet50  [M] ROI Fijo/Auto  [Q] Salir",
+        "[1] CNN Propia  [2] MobileNetV2  [3] ResNet50  [M] ROI Auto/Fijo  [Q] Salir",
         (panel_ancho + 12, alto - 12),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.44,
+        0.43,
         (220, 220, 220),
         1,
     )
 
 
 def ejecutar_demo(indice_camara: int, modelo_inicial: str, usar_mediapipe: bool) -> None:
-    modelos_cargados = cargar_modelos(RAIZ_PROYECTO / config.CARPETA_MODELOS)
-    tecla_activa = (
-        modelo_inicial if modelo_inicial in modelos_cargados else next(iter(modelos_cargados))
+    modelos_disponibles = detectar_modelos_disponibles(RAIZ_PROYECTO / config.CARPETA_MODELOS)
+    tecla_inicial = (
+        modelo_inicial if modelo_inicial in modelos_disponibles else next(iter(modelos_disponibles))
     )
+
+    motor = MotorInferenciaAsincrono(modelos_disponibles, tecla_inicial)
 
     detector_manos = None
     modo_mediapipe = usar_mediapipe
@@ -323,17 +489,22 @@ def ejecutar_demo(indice_camara: int, modelo_inicial: str, usar_mediapipe: bool)
     camara.set(cv2.CAP_PROP_FRAME_HEIGHT, max(config.ALTO_CAMARA, 480))
 
     if not camara.isOpened():
+        motor.cerrar()
+        if detector_manos is not None:
+            detector_manos.cerrar()
         raise RuntimeError(
             f"No se pudo abrir la cámara con índice {indice_camara}. "
             "Prueba con `--camara 1` si tienes varias cámaras."
         )
 
-    historial_probs: deque[np.ndarray] = deque(maxlen=VENTANA_SUAVIZADO)
-    historial_ms: deque[float] = deque(maxlen=VENTANA_SUAVIZADO)
     tiempo_anterior = time.perf_counter()
     fps_suavizado = 0.0
 
-    print("\nDemo en directo iniciada. Pulsa 1/2/3 para cambiar de modelo, M para ROI, Q para salir.")
+    print(
+        "\nDemo en directo iniciada (ROI MediaPipe por defecto, carga bajo demanda).\n"
+        "Haz clic en la ventana de la cámara y pulsa:\n"
+        "  [1] CNN Propia | [2] MobileNetV2 | [3] ResNet50 | [M] Cambiar ROI | [Q] Salir"
+    )
 
     try:
         while True:
@@ -342,46 +513,54 @@ def ejecutar_demo(indice_camara: int, modelo_inicial: str, usar_mediapipe: bool)
                 print("[AVISO] No se pudo leer el fotograma de la webcam.")
                 break
 
-            # Vista espejo natural para colocar la mano fácilmente
             frame = cv2.flip(frame, 1)
             frame_limpio = frame.copy()
             alto, ancho = frame.shape[:2]
 
             if modo_mediapipe and detector_manos is not None:
-                mano_detectada, _, _, caja_roi = detector_manos.detectar(frame_limpio)
+                mano_detectada, _, mano_landmarks, caja_roi = detector_manos.detectar(frame_limpio)
                 if not mano_detectada:
                     caja_roi = None
+                else:
+                    # Dibujar suavemente el esqueleto sobre el frame de visualización
+                    detector_manos.dibujar_mano(frame, mano_landmarks, None)
             else:
                 caja_roi = calcular_roi_fijo(ancho, alto)
 
-            probs_suavizadas = None
             miniatura_roi = None
-            latencia_ms = float(np.mean(historial_ms)) if historial_ms else 0.0
-
             if caja_roi is not None:
                 x1, y1, x2, y2 = caja_roi
                 recorte_bgr = frame_limpio[y1:y2, x1:x2]
                 if recorte_bgr.size > 0:
-                    probs, ms_frame, miniatura_roi = predecir_roi(
-                        recorte_bgr, modelos_cargados[tecla_activa]
+                    miniatura_roi = cv2.resize(
+                        recorte_bgr, config.TAMANO_IMAGEN, interpolation=cv2.INTER_LINEAR
                     )
-                    historial_probs.append(probs)
-                    historial_ms.append(ms_frame)
-                    probs_suavizadas = np.mean(historial_probs, axis=0)
-                    latencia_ms = float(np.mean(historial_ms))
+                    motor.enviar_roi(miniatura_roi)
+                else:
+                    motor.enviar_roi(None)
             else:
-                historial_probs.clear()
+                motor.enviar_roi(None)
+
+            (
+                tecla_activa,
+                cargando_tecla,
+                probs_suavizadas,
+                latencia_ms,
+                modelos_en_ram,
+            ) = motor.obtener_estado()
 
             ahora = time.perf_counter()
             dt = max(ahora - tiempo_anterior, 1e-6)
             tiempo_anterior = ahora
             fps_actual = 1.0 / dt
-            fps_suavizado = fps_actual if fps_suavizado == 0.0 else (0.8 * fps_suavizado + 0.2 * fps_actual)
+            fps_suavizado = fps_actual if fps_suavizado == 0.0 else (0.85 * fps_suavizado + 0.15 * fps_actual)
 
             dibujar_hud(
                 frame=frame,
                 tecla_activa=tecla_activa,
-                modelos_cargados=modelos_cargados,
+                cargando_tecla=cargando_tecla,
+                modelos_disponibles=modelos_disponibles,
+                modelos_en_ram=modelos_en_ram,
                 probs_suavizadas=probs_suavizadas,
                 latencia_ms=latencia_ms,
                 fps=fps_suavizado,
@@ -390,25 +569,30 @@ def ejecutar_demo(indice_camara: int, modelo_inicial: str, usar_mediapipe: bool)
                 modo_mediapipe=modo_mediapipe,
             )
 
-            cv2.imshow("Demo LSE - Reconocimiento de Vocales (Keras)", frame)
+            cv2.imshow(NOMBRE_VENTANA, frame)
             tecla = cv2.waitKey(1) & 0xFF
+
+            # Permitir cerrar también con la X de la ventana
+            if cv2.getWindowProperty(NOMBRE_VENTANA, cv2.WND_PROP_VISIBLE) < 1:
+                break
+
+            if tecla == 255:
+                continue
 
             if tecla in (ord("q"), ord("Q"), 27):
                 break
-            if chr(tecla) in modelos_cargados and chr(tecla) != tecla_activa:
-                tecla_activa = chr(tecla)
-                historial_probs.clear()
-                historial_ms.clear()
-                print(f"Modelo activo -> [{tecla_activa}] {modelos_cargados[tecla_activa]['nombre']}")
+            elif tecla in (ord("1"), ord("2"), ord("3")):
+                motor.solicitar_cambio_modelo(chr(tecla))
             elif tecla in (ord("m"), ord("M")):
                 modo_mediapipe = not modo_mediapipe
                 if modo_mediapipe and detector_manos is None:
                     from src.hand_detector import DetectorManos
 
                     detector_manos = DetectorManos()
-                historial_probs.clear()
+                motor.limpiar_historial()
                 print(f"Modo ROI -> {'MediaPipe automático' if modo_mediapipe else 'Recuadro fijo'}")
     finally:
+        motor.cerrar()
         camara.release()
         cv2.destroyAllWindows()
         if detector_manos is not None:
@@ -433,9 +617,9 @@ def parsear_argumentos() -> argparse.Namespace:
         help="Modelo inicial: 1=CNN Propia, 2=MobileNetV2 (defecto), 3=ResNet50.",
     )
     parser.add_argument(
-        "--mediapipe",
+        "--roi-fijo",
         action="store_true",
-        help="Inicia directamente con detección automática de mano mediante MediaPipe.",
+        help="Inicia con recuadro fijo en lugar del ROI automático de MediaPipe.",
     )
     return parser.parse_args()
 
@@ -445,5 +629,5 @@ if __name__ == "__main__":
     ejecutar_demo(
         indice_camara=args.camara,
         modelo_inicial=args.modelo_inicial,
-        usar_mediapipe=args.mediapipe,
+        usar_mediapipe=not args.roi_fijo,
     )

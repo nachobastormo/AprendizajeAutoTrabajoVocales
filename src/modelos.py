@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 import keras
-from keras import applications, layers
+from keras import applications, layers, regularizers
 
 RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
 if str(RAIZ_PROYECTO) not in sys.path:
@@ -31,43 +31,51 @@ def construir_cnn_propia(
     input_shape: tuple[int, int, int] = (*config.TAMANO_IMAGEN, 3),
     num_clases: int = len(config.VOCALES_VALIDAS),
 ) -> keras.Model:
-    """Modelo 1: CNN propia desde cero (`Sequential`, estilo mini-VGG).
+    """Modelo 1: CNN propia desde cero (`Sequential`, estilo mini-VGG mejorada).
 
     Estructura:
-    - 4 bloques convolucionales con filtros crecientes (32 -> 64 -> 128 -> 256),
-      `BatchNormalization`, activación `ReLU` y `MaxPooling2D(2, 2)`.
-    - `GlobalAveragePooling2D` para reducir drásticamente el número de parámetros
-      frente a `Flatten` y mitigar el sobreajuste.
-    - Capa densa intermedia (`128` neuronas, `ReLU`), `Dropout(0.5)` y salida
-      `Dense(5, softmax)`.
+    - 4 bloques convolucionales con filtros crecientes (32 -> 64 -> 128x2 -> 256x2),
+      regularización L2 suave (`1e-4`), `BatchNormalization`, `ReLU` y `MaxPooling2D(2, 2)`.
+    - `SpatialDropout2D(0.15)` en los bloques profundos (3 y 4) para reducir dependencia
+      a patrones locales de iluminación/fondo y mejorar la generalización en webcam.
+    - `GlobalAveragePooling2D` + `Dense(128, relu)` + `Dropout(0.4)` + `Dense(5, softmax)`.
     """
+    reg_l2 = regularizers.l2(1e-4)
     modelo = keras.Sequential(
         [
             keras.Input(shape=input_shape, name="imagen_entrada"),
             # Bloque 1: bordes y texturas básicas
-            layers.Conv2D(32, (3, 3), padding="same", use_bias=False),
+            layers.Conv2D(32, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
             layers.BatchNormalization(),
             layers.Activation("relu"),
             layers.MaxPooling2D((2, 2)),
             # Bloque 2: contornos y dedos
-            layers.Conv2D(64, (3, 3), padding="same", use_bias=False),
+            layers.Conv2D(64, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
             layers.BatchNormalization(),
             layers.Activation("relu"),
             layers.MaxPooling2D((2, 2)),
-            # Bloque 3: patrones de postura de la mano
-            layers.Conv2D(128, (3, 3), padding="same", use_bias=False),
+            # Bloque 3 (doble Conv2D): patrones de postura de la mano
+            layers.Conv2D(128, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
+            layers.BatchNormalization(),
+            layers.Activation("relu"),
+            layers.Conv2D(128, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
             layers.BatchNormalization(),
             layers.Activation("relu"),
             layers.MaxPooling2D((2, 2)),
-            # Bloque 4: características de alto nivel (diferencias finas A/E/O)
-            layers.Conv2D(256, (3, 3), padding="same", use_bias=False),
+            layers.SpatialDropout2D(0.15),
+            # Bloque 4 (doble Conv2D): características de alto nivel (diferencias finas A/E/O)
+            layers.Conv2D(256, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
+            layers.BatchNormalization(),
+            layers.Activation("relu"),
+            layers.Conv2D(256, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
             layers.BatchNormalization(),
             layers.Activation("relu"),
             layers.MaxPooling2D((2, 2)),
+            layers.SpatialDropout2D(0.15),
             # Clasificador final
             layers.GlobalAveragePooling2D(),
-            layers.Dense(128, activation="relu"),
-            layers.Dropout(0.5),
+            layers.Dense(128, activation="relu", kernel_regularizer=reg_l2),
+            layers.Dropout(0.4),
             layers.Dense(num_clases, activation="softmax", name="salida_vocales"),
         ],
         name="cnn_propia",

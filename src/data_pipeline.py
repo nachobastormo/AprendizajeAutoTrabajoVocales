@@ -166,7 +166,11 @@ def generar_splits(
 
 
 def obtener_capa_augmentation(semilla: int = config.SEMILLA_ALEATORIA) -> keras.Sequential:
-    """Crea una capa de Data Augmentation suave en Keras para el conjunto de entrenamiento.
+    """Crea una capa de Data Augmentation orientada a robustez en webcam en directo.
+
+    Se aplica sobre imágenes en rango [0, 255] antes del `preprocess_input` específico
+    de cada arquitectura. Incluye variación de brillo y contraste para reducir el
+    *domain shift* lumínico entre el dataset y la webcam en vivo.
 
     Nota: No se incluye inversión horizontal (`RandomFlip`) porque el dataset ya
     contiene las copias `_flip` representando ambas manos de forma explícita.
@@ -178,7 +182,8 @@ def obtener_capa_augmentation(semilla: int = config.SEMILLA_ALEATORIA) -> keras.
             keras.layers.RandomTranslation(
                 height_factor=0.06, width_factor=0.06, fill_mode="nearest", seed=semilla
             ),
-            keras.layers.RandomContrast(factor=0.10, seed=semilla),
+            keras.layers.RandomBrightness(factor=0.20, value_range=(0, 255), seed=semilla),
+            keras.layers.RandomContrast(factor=0.20, seed=semilla),
         ],
         name="data_augmentation",
     )
@@ -305,6 +310,7 @@ def cargar_datasets(
         "tamano_imagen": tamano_imagen,
         "batch_size": batch_size,
         "data_augmentation": data_augmentation,
+        "y_train": df_train["clase_id"].to_numpy(dtype=np.int32),
         "y_test": df_test["clase_id"].to_numpy(dtype=np.int32),
         "df_test": df_test,
     }

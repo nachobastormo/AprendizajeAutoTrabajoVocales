@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 from sklearn.metrics import classification_report, confusion_matrix, f1_score
+from sklearn.utils.class_weight import compute_class_weight
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
@@ -195,11 +196,26 @@ def entrenar_modelo(
         ),
     ]
 
+    pesos_clase = None
+    if config.USAR_CLASS_WEIGHT:
+        clases_unicas = np.arange(info["num_clases"], dtype=np.int32)
+        pesos = compute_class_weight(
+            class_weight="balanced",
+            classes=clases_unicas,
+            y=info["y_train"],
+        )
+        pesos_clase = {int(c): float(p) for c, p in zip(clases_unicas, pesos)}
+        resumen_pesos = ", ".join(
+            f"{info['id_a_clase'][c]}={p:.3f}" for c, p in pesos_clase.items()
+        )
+        print(f"Class weights balanceados -> {resumen_pesos}\n")
+
     inicio = time.perf_counter()
     historia = modelo.fit(
         train_ds,
         validation_data=val_ds,
         epochs=epocas,
+        class_weight=pesos_clase,
         callbacks=callbacks,
         verbose=1,
     )
@@ -244,6 +260,7 @@ def entrenar_modelo(
             "learning_rate_inicial": learning_rate,
             "tamano_imagen": list(config.TAMANO_IMAGEN),
             "data_augmentation": data_augmentation,
+            "class_weight_balanced": config.USAR_CLASS_WEIGHT,
             "semilla": semilla,
             "patience_early_stopping": config.PATIENCE_EARLY_STOPPING,
             "patience_reduce_lr": config.PATIENCE_REDUCE_LR,
