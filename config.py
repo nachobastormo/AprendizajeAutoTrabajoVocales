@@ -29,3 +29,23 @@ VOCALES_VALIDAS = ["A", "E", "I", "O", "U"]
 CARPETA_DATASET = "dataset"
 CARPETA_VIDEOS = "videos"
 ARCHIVO_CSV = "metadata/etiquetas.csv"
+
+# 7. Parámetros del pipeline de entrenamiento y división del dataset
+ARCHIVO_SPLITS = "metadata/splits.csv"
+CARPETA_MODELOS = "modelos"
+CARPETA_RESULTADOS = "resultados"
+SEMILLA_ALEATORIA = 42
+PROPORCION_TRAIN = 0.70
+PROPORCION_VAL = 0.15
+PROPORCION_TEST = 0.15
+TAMANO_IMAGEN = (TAMANO_ROI, TAMANO_ROI)  # (224, 224)
+BATCH_SIZE = 32
+
+# 8. Hiperparámetros comunes de entrenamiento (comparativa justa entre los 3 modelos)
+EPOCAS = 20
+LEARNING_RATE = 1e-3
+PATIENCE_EARLY_STOPPING = 5
+PATIENCE_REDUCE_LR = 3
+FACTOR_REDUCE_LR = 0.5
+MIN_LEARNING_RATE = 1e-6
+USAR_DATA_AUGMENTATION = True

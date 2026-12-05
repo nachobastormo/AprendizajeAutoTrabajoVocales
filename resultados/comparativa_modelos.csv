@@ -1,0 +1,4 @@
+modelo,estrategia,test_accuracy_pct,test_f1_macro_pct,test_f1_weighted_pct,test_loss,mejor_val_accuracy_pct,epocas_ejecutadas,tiempo_min,parametros_totales,parametros_entrenables,errores_AEO,errores_totales
+cnn_propia,desde_cero,94.88,94.89,94.9,0.1588,94.88,20,44.19,423397,422437,19,63
+mobilenetv2,feature_extraction,98.86,98.88,98.86,0.0473,99.11,20,14.68,2264389,6405,8,14
+resnet50,feature_extraction,99.51,99.53,99.51,0.0161,99.67,20,38.59,23597957,10245,2,6
