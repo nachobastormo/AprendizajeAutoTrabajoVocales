@@ -1,0 +1,177 @@
+{
+  "modelo": "cnn_propia",
+  "fecha_entrenamiento": "2026-12-09T14:51:10",
+  "estrategia": "desde_cero",
+  "hiperparametros": {
+    "epocas_max": 60,
+    "epocas_ejecutadas": 60,
+    "mejor_epoca_val_loss": 59,
+    "batch_size": 32,
+    "learning_rate_inicial": 0.0005,
+    "tamano_imagen": [
+      224,
+      224
+    ],
+    "data_augmentation": true,
+    "class_weight_balanced": true,
+    "semilla": 42,
+    "patience_early_stopping": 10,
+    "patience_reduce_lr": 4,
+    "factor_reduce_lr": 0.5,
+    "min_learning_rate": 1e-06,
+    "metrica_monitorizada": "val_loss",
+    "augmentation": {
+      "rotacion": 0.1,
+      "zoom": 0.15,
+      "traslacion": 0.08,
+      "brillo": 0.3,
+      "contraste": 0.3
+    },
+    "arquitectura": {
+      "bloques": [
+        [
+          32,
+          1,
+          0.0
+        ],
+        [
+          64,
+          1,
+          0.0
+        ],
+        [
+          128,
+          2,
+          0.15
+        ],
+        [
+          256,
+          2,
+          0.15
+        ]
+      ],
+      "tamano_kernel": 3,
+      "tamano_pool": 2,
+      "regularizacion_l2": 0.0001,
+      "unidades_densa": 128,
+      "dropout_densa": 0.4
+    }
+  },
+  "dataset": {
+    "num_train": 5740,
+    "num_val": 1230,
+    "num_test": 1230,
+    "clases": [
+      "A",
+      "E",
+      "I",
+      "O",
+      "U"
+    ]
+  },
+  "parametros": {
+    "parametros_totales": 1162213,
+    "parametros_entrenables": 1160485,
+    "parametros_no_entrenables": 1728
+  },
+  "tiempo_entrenamiento_seg": 9674.91,
+  "tiempo_entrenamiento_min": 161.25,
+  "mejor_val_loss": 0.0889342725276947,
+  "mejor_val_accuracy": 1.0,
+  "test_loss": 0.09473928809165955,
+  "test_accuracy": 0.9983739852905273,
+  "test_f1_macro": 0.998426630057536,
+  "test_f1_weighted": 0.9983743348824995,
+  "errores_AEO": {
+    "A_como_E": 0,
+    "E_como_A": 0,
+    "A_como_O": 0,
+    "O_como_A": 0,
+    "E_como_O": 2,
+    "O_como_E": 0,
+    "total_errores_AEO": 2,
+    "total_errores_globales": 2
+  },
+  "matriz_confusion": [
+    [
+      240,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      268,
+      0,
+      2,
+      0
+    ],
+    [
+      0,
+      0,
+      240,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      240,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      240
+    ]
+  ],
+  "reporte_por_clase": {
+    "A": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 240.0
+    },
+    "E": {
+      "precision": 1.0,
+      "recall": 0.9925925925925926,
+      "f1-score": 0.9962825278810409,
+      "support": 270.0
+    },
+    "I": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 240.0
+    },
+    "O": {
+      "precision": 0.9917355371900827,
+      "recall": 1.0,
+      "f1-score": 0.995850622406639,
+      "support": 240.0
+    },
+    "U": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 240.0
+    },
+    "accuracy": 0.9983739837398374,
+    "macro avg": {
+      "precision": 0.9983471074380166,
+      "recall": 0.9985185185185184,
+      "f1-score": 0.998426630057536,
+      "support": 1230.0
+    },
+    "weighted avg": {
+      "precision": 0.9983874218907477,
+      "recall": 0.9983739837398374,
+      "f1-score": 0.9983743348824995,
+      "support": 1230.0
+    }
+  }
+}

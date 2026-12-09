@@ -1,4 +1,4 @@
-modelo,estrategia,test_accuracy_pct,test_f1_macro_pct,test_f1_weighted_pct,test_loss,mejor_val_accuracy_pct,epocas_ejecutadas,tiempo_min,parametros_totales,parametros_entrenables,errores_AEO,errores_totales
-cnn_propia,desde_cero,99.51,99.52,99.51,0.1154,99.84,30,91.71,1162213,1160485,2,6
-mobilenetv2,feature_extraction,99.02,99.03,99.02,0.0371,99.51,30,22.84,2264389,6405,5,12
-resnet50,feature_extraction,99.84,99.84,99.84,0.0109,99.76,30,58.36,23597957,10245,0,2
+modelo,version,estrategia,test_accuracy_pct,test_f1_macro_pct,test_f1_weighted_pct,test_loss,mejor_val_accuracy_pct,epocas_ejecutadas,tiempo_min,parametros_totales,parametros_entrenables,errores_AEO,errores_totales
+cnn_propia (iter. 3),3,desde_cero,99.84,99.84,99.84,0.0947,100.0,60,161.25,1162213,1160485,2,2
+mobilenetv2 (iter. 2),2,feature_extraction,99.02,99.03,99.02,0.0371,99.51,30,22.84,2264389,6405,5,12
+resnet50 (iter. 2),2,feature_extraction,99.84,99.84,99.84,0.0109,99.76,30,58.36,23597957,10245,0,2

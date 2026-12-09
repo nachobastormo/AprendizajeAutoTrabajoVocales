@@ -13,8 +13,12 @@ Características:
     `M` -> Alternar entre ROI automático MediaPipe (por defecto) y ROI fijo
     `Q` / `Esc` -> Salir
 
+Por defecto carga la última versión de cada modelo (`modelos/<modelo>_v<N>.keras`)
+y muestra la versión en pantalla (por ejemplo, `CNN Propia (iter. 3)`).
+
 Uso desde la raíz del proyecto (con `.venv` activado):
     python src/evaluacion/demo_webcam.py
+    python src/evaluacion/demo_webcam.py --version cnn_propia=2   # probar una versión anterior
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ import tensorflow as tf  # noqa: E402
 
 from config import captura as cfg_captura  # noqa: E402
 from config import entrenamiento as cfg  # noqa: E402
+from src import versiones  # noqa: E402
 from src.entrenamiento.data_pipeline import obtener_preprocesador  # noqa: E402
 
 CLASES = list(cfg.VOCALES_VALIDAS)
@@ -47,24 +52,33 @@ VENTANA_SUAVIZADO = 5
 NOMBRE_VENTANA = "Demo LSE - Reconocimiento de Vocales (Keras)"
 
 INFO_MODELOS = {
-    "1": {"clave": "cnn_propia", "nombre": "CNN Propia", "archivo": "cnn_propia.keras"},
-    "2": {"clave": "mobilenetv2", "nombre": "MobileNetV2", "archivo": "mobilenetv2.keras"},
-    "3": {"clave": "resnet50", "nombre": "ResNet50", "archivo": "resnet50.keras"},
+    "1": {"clave": "cnn_propia", "nombre": "CNN Propia"},
+    "2": {"clave": "mobilenetv2", "nombre": "MobileNetV2"},
+    "3": {"clave": "resnet50", "nombre": "ResNet50"},
 }
+MODELOS_VALIDOS = tuple(meta["clave"] for meta in INFO_MODELOS.values())
 
 
-def detectar_modelos_disponibles(carpeta_modelos: Path) -> dict[str, Path]:
-    """Comprueba qué archivos `.keras` existen en `modelos/` sin cargarlos aún en RAM."""
+def detectar_modelos_disponibles(elegidas: dict[str, list[int]]) -> dict[str, Path]:
+    """Busca la versión a usar de cada modelo (sin cargarlo aún en RAM).
+
+    Usa la versión indicada con `--version` o, si no, la última completa. Añade la
+    versión al nombre que se muestra en pantalla (`CNN Propia (iter. 3)`).
+    """
     disponibles: dict[str, Path] = {}
     for tecla, meta in INFO_MODELOS.items():
-        ruta = carpeta_modelos / meta["archivo"]
-        if ruta.exists():
-            disponibles[tecla] = ruta
-        else:
-            print(f"[AVISO] No se encontró {ruta}. La tecla [{tecla}] quedará deshabilitada.")
+        lista = versiones.resolver_versiones(meta["clave"], elegidas)
+        if not lista:
+            print(f"[AVISO] No hay ninguna versión de {meta['clave']}. La tecla [{tecla}] quedará deshabilitada.")
+            continue
+        if len(lista) > 1:
+            raise SystemExit(f"La demo solo puede cargar una versión de {meta['clave']} a la vez.")
+        version = lista[0]
+        meta["nombre"] = f"{meta['nombre']} (iter. {version})"
+        disponibles[tecla] = versiones.ruta_modelo(meta["clave"], version)
     if not disponibles:
         raise FileNotFoundError(
-            f"No se encontró ningún modelo `.keras` en {carpeta_modelos}. "
+            f"No se encontró ningún modelo entrenado en {versiones.CARPETA_MODELOS}. "
             "Entrena primero con `python src/entrenamiento/entrenar.py --modelo cnn_propia`."
         )
     return disponibles
@@ -270,7 +284,7 @@ def dibujar_hud(
 ) -> None:
     """Dibuja el panel informativo, barras de probabilidad, ROI y métricas en vivo."""
     alto, ancho = frame.shape[:2]
-    panel_ancho = min(285, ancho // 2)
+    panel_ancho = min(330, ancho // 2)  # cabe "[1] CNN Propia (iter. N) (cargando...)"
 
     # Panel lateral semitransparente
     overlay = frame.copy()
@@ -470,8 +484,13 @@ def dibujar_hud(
     )
 
 
-def ejecutar_demo(indice_camara: int, modelo_inicial: str, usar_mediapipe: bool) -> None:
-    modelos_disponibles = detectar_modelos_disponibles(RAIZ_PROYECTO / cfg.CARPETA_MODELOS)
+def ejecutar_demo(
+    indice_camara: int,
+    modelo_inicial: str,
+    usar_mediapipe: bool,
+    elegidas: dict[str, list[int]] | None = None,
+) -> None:
+    modelos_disponibles = detectar_modelos_disponibles(elegidas or {})
     tecla_inicial = (
         modelo_inicial if modelo_inicial in modelos_disponibles else next(iter(modelos_disponibles))
     )
@@ -622,6 +641,7 @@ def parsear_argumentos() -> argparse.Namespace:
         action="store_true",
         help="Inicia con recuadro fijo en lugar del ROI automático de MediaPipe.",
     )
+    versiones.anadir_argumento_version(parser)
     return parser.parse_args()
 
 
@@ -631,4 +651,5 @@ if __name__ == "__main__":
         indice_camara=args.camara,
         modelo_inicial=args.modelo_inicial,
         usar_mediapipe=not args.roi_fijo,
+        elegidas=versiones.parsear_versiones(args.version, MODELOS_VALIDOS),
     )

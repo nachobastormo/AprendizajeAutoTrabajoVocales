@@ -1,20 +1,25 @@
 """Evaluación comparativa de los modelos entrenados para la memoria del proyecto.
 
-Lee los ficheros `resultados/<modelo>/metricas.json` y
-`resultados/<modelo>/historial.csv` generados por `src/entrenamiento/entrenar.py` y
-guarda en `resultados/comparativa/`:
+Lee `resultados/<modelo>_v<N>/metricas.json` e `historial.csv` (generados por
+`src/entrenamiento/entrenar.py`) de la última versión de cada modelo, o de las
+versiones indicadas con `--version`, y guarda en `resultados/comparativa/`:
 - Tabla comparativa en consola y en `comparativa_modelos.csv`
 - `curvas.png` (Accuracy y Loss en validación)
 - `metricas.png` (Accuracy, F1 Macro, Tiempo y Parámetros)
 - `matrices_confusion.png` (matrices lado a lado)
 - Desglose específico de errores entre las vocales similares A, E y O.
 
+Las leyendas, títulos y la tabla indican la versión de cada modelo (`cnn_propia (iter. 3)`).
+
 Uso:
-    python src/evaluacion/evaluar.py
+    python src/evaluacion/evaluar.py                                  # última versión de cada modelo
+    python src/evaluacion/evaluar.py --version cnn_propia=2           # cnn_propia v2 + últimas de los demás
+    python src/evaluacion/evaluar.py --version cnn_propia=2 --version cnn_propia=3   # comparar versiones
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -32,22 +37,31 @@ if str(RAIZ_PROYECTO) not in sys.path:
     sys.path.insert(0, str(RAIZ_PROYECTO))
 
 from config import entrenamiento as cfg  # noqa: E402
+from src import versiones  # noqa: E402
 
 MODELOS_DISPONIBLES = ("cnn_propia", "mobilenetv2", "resnet50")
 
 
-def cargar_resultados_disponibles(carpeta_resultados: Path) -> tuple[list[dict], dict[str, pd.DataFrame]]:
-    """Carga las métricas e historiales de todos los modelos ya entrenados."""
+def cargar_resultados_disponibles(
+    elegidas: dict[str, list[int]],
+) -> tuple[list[dict], dict[str, pd.DataFrame]]:
+    """Carga métricas e historiales de las versiones elegidas (por defecto, la última de cada modelo).
+
+    Cada métrica incluye `version` y `etiqueta` (`cnn_propia (iter. 3)`) para leyendas y tablas.
+    """
     metricas = []
     historiales = {}
     for nombre in MODELOS_DISPONIBLES:
-        ruta_json = carpeta_resultados / nombre / "metricas.json"
-        ruta_csv = carpeta_resultados / nombre / "historial.csv"
-        if ruta_json.exists():
-            with open(ruta_json, "r", encoding="utf-8") as f:
-                metricas.append(json.load(f))
+        for version in versiones.resolver_versiones(nombre, elegidas):
+            carpeta = versiones.carpeta_resultados(nombre, version)
+            with open(carpeta / "metricas.json", "r", encoding="utf-8") as f:
+                m = json.load(f)
+            m["version"] = version
+            m["etiqueta"] = versiones.etiqueta(nombre, version)
+            metricas.append(m)
+            ruta_csv = carpeta / "historial.csv"
             if ruta_csv.exists():
-                historiales[nombre] = pd.read_csv(ruta_csv)
+                historiales[m["etiqueta"]] = pd.read_csv(ruta_csv)
     return metricas, historiales
 
 
@@ -56,7 +70,8 @@ def construir_tabla_comparativa(metricas: list[dict]) -> pd.DataFrame:
     for m in metricas:
         filas.append(
             {
-                "modelo": m["modelo"],
+                "modelo": m["etiqueta"],
+                "version": m["version"],
                 "estrategia": m["estrategia"],
                 "test_accuracy_pct": round(m["test_accuracy"] * 100.0, 2),
                 "test_f1_macro_pct": round(m["test_f1_macro"] * 100.0, 2),
@@ -158,7 +173,7 @@ def graficar_matrices_lado_a_lado(metricas: list[dict], ruta_png: Path) -> None:
             ax=ax,
         )
         acc = m["test_accuracy"] * 100.0
-        ax.set_title(f"{m['modelo']}\n(Test Acc: {acc:.2f}%)", fontweight="bold")
+        ax.set_title(f"{m['etiqueta']}\n(Test Acc: {acc:.2f}%)", fontweight="bold")
         ax.set_xlabel("Predicción")
         ax.set_ylabel("Real")
 
@@ -168,9 +183,9 @@ def graficar_matrices_lado_a_lado(metricas: list[dict], ruta_png: Path) -> None:
     plt.close(fig)
 
 
-def generar_comparativa() -> None:
+def generar_comparativa(elegidas: dict[str, list[int]] | None = None) -> None:
     carpeta_resultados = RAIZ_PROYECTO / cfg.CARPETA_RESULTADOS
-    metricas, historiales = cargar_resultados_disponibles(carpeta_resultados)
+    metricas, historiales = cargar_resultados_disponibles(elegidas or {})
 
     if not metricas:
         print(
@@ -193,6 +208,7 @@ def generar_comparativa() -> None:
         metricas, carpeta_comparativa / "matrices_confusion.png"
     )
 
+    print("Versiones comparadas: " + ", ".join(m["etiqueta"] for m in metricas))
     print("=" * 80)
     print("TABLA COMPARATIVA DE MODELOS (TEST)")
     print("=" * 80)
@@ -204,7 +220,7 @@ def generar_comparativa() -> None:
     for m in metricas:
         err = m["errores_AEO"]
         print(
-            f"  {m['modelo']:12s} | Total errores: {err['total_errores_globales']:3d} "
+            f"  {m['etiqueta']:24s} | Total errores: {err['total_errores_globales']:3d} "
             f"| Errores entre A/E/O: {err['total_errores_AEO']:3d} "
             f"(A->E:{err['A_como_E']}, E->A:{err['E_como_A']}, "
             f"A->O:{err['A_como_O']}, O->A:{err['O_como_A']}, "
@@ -214,5 +230,14 @@ def generar_comparativa() -> None:
     print(f"\nArchivos guardados en: {carpeta_comparativa}")
 
 
+def parsear_argumentos() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Compara los modelos entrenados (por defecto, la última versión de cada uno)."
+    )
+    versiones.anadir_argumento_version(parser, varias=True)
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    generar_comparativa()
+    args = parsear_argumentos()
+    generar_comparativa(versiones.parsear_versiones(args.version, MODELOS_DISPONIBLES))

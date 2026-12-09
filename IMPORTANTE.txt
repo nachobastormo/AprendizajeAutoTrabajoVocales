@@ -1,0 +1,7 @@
+A con poca luz acierta, con luz directa frontal predice E, I
+E predice 
+I con poca luz confunde con A I, con luz  frontal directa no confunde y acierta
+O Acierta
+U Acierta
+
+Estos son els datos del cnn v3 de lo que falla i funciona, en el contexto.md tambe esta posat.

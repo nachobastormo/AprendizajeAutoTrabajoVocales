@@ -6,13 +6,14 @@ Uso desde la raíz del proyecto (con `.venv` activado):
     python src/entrenamiento/entrenar.py --modelo resnet50
     python src/entrenamiento/entrenar.py --modelo todos
 
-Guarda automáticamente en `modelos/` y `resultados/`:
-- `modelos/<modelo>.keras`                 (mejor modelo según `val_loss`)
-- `resultados/<modelo>/historial.csv`         (accuracy, loss y lr por época)
-- `resultados/<modelo>/metricas.json`         (métricas de test, F1, tiempo, parámetros)
-- `resultados/<modelo>/matriz_confusion.csv`
-- `resultados/<modelo>/matriz_confusion.png`
-- `resultados/<modelo>/curvas.png`
+Cada entrenamiento crea una versión nueva numerada (v1, v2, v3...) sin
+sobrescribir las anteriores (ver `src/versiones.py`):
+- `modelos/<modelo>_v<N>.keras`                 (mejor modelo según `val_loss`)
+- `resultados/<modelo>_v<N>/historial.csv`      (accuracy, loss y lr por época)
+- `resultados/<modelo>_v<N>/metricas.json`      (métricas de test, F1, tiempo, hiperparámetros)
+- `resultados/<modelo>_v<N>/matriz_confusion.csv`
+- `resultados/<modelo>_v<N>/matriz_confusion.png`
+- `resultados/<modelo>_v<N>/curvas.png`
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ if str(RAIZ_PROYECTO) not in sys.path:
 
 from config import entrenamiento as cfg  # noqa: E402
 from src.entrenamiento.data_pipeline import cargar_datasets  # noqa: E402
+from src import versiones  # noqa: E402
 from src.entrenamiento.modelos import (  # noqa: E402
     MODELOS_DISPONIBLES,
     compilar_modelo,
@@ -49,13 +51,13 @@ from src.entrenamiento.modelos import (  # noqa: E402
 )
 
 
-def _guardar_curvas(df_historial: pd.DataFrame, nombre_modelo: str, ruta_png: Path) -> None:
+def _guardar_curvas(df_historial: pd.DataFrame, etiqueta_modelo: str, ruta_png: Path) -> None:
     """Genera y guarda las curvas de Accuracy y Loss (Train vs Validation)."""
     fig, ejes = plt.subplots(1, 2, figsize=(12, 4.8))
 
     ejes[0].plot(df_historial["epoch"], df_historial["accuracy"], label="Train", marker="o")
     ejes[0].plot(df_historial["epoch"], df_historial["val_accuracy"], label="Validation", marker="o")
-    ejes[0].set_title(f"{nombre_modelo} — Accuracy")
+    ejes[0].set_title(f"{etiqueta_modelo} — Accuracy")
     ejes[0].set_xlabel("Época")
     ejes[0].set_ylabel("Accuracy")
     ejes[0].set_ylim(0, 1.05)
@@ -64,20 +66,20 @@ def _guardar_curvas(df_historial: pd.DataFrame, nombre_modelo: str, ruta_png: Pa
 
     ejes[1].plot(df_historial["epoch"], df_historial["loss"], label="Train", marker="o")
     ejes[1].plot(df_historial["epoch"], df_historial["val_loss"], label="Validation", marker="o")
-    ejes[1].set_title(f"{nombre_modelo} — Loss")
+    ejes[1].set_title(f"{etiqueta_modelo} — Loss")
     ejes[1].set_xlabel("Época")
     ejes[1].set_ylabel("Loss")
     ejes[1].grid(True, alpha=0.3)
     ejes[1].legend()
 
-    fig.suptitle(f"Evolución del entrenamiento: {nombre_modelo}", fontsize=13, fontweight="bold")
+    fig.suptitle(f"Evolución del entrenamiento: {etiqueta_modelo}", fontsize=13, fontweight="bold")
     fig.tight_layout()
     fig.savefig(ruta_png, dpi=150)
     plt.close(fig)
 
 
 def _guardar_matriz_confusion(
-    cm: np.ndarray, clases: list[str], nombre_modelo: str, ruta_png: Path
+    cm: np.ndarray, clases: list[str], etiqueta_modelo: str, ruta_png: Path
 ) -> None:
     """Genera y guarda la matriz de confusión con anotaciones de conteo y porcentaje."""
     cm_pct = cm.astype(float) / np.maximum(cm.sum(axis=1, keepdims=True), 1) * 100.0
@@ -97,7 +99,7 @@ def _guardar_matriz_confusion(
         cbar=True,
         ax=ax,
     )
-    ax.set_title(f"Matriz de confusión en Test — {nombre_modelo}", fontsize=12, fontweight="bold")
+    ax.set_title(f"Matriz de confusión en Test — {etiqueta_modelo}", fontsize=12, fontweight="bold")
     ax.set_xlabel("Predicción")
     ax.set_ylabel("Etiqueta real")
     fig.tight_layout()
@@ -132,12 +134,14 @@ def entrenar_modelo(
     """Entrena, evalúa en Test y guarda todos los artefactos de un modelo."""
     keras.utils.set_random_seed(semilla)
 
-    carpeta_modelos = RAIZ_PROYECTO / cfg.CARPETA_MODELOS
-    carpeta_resultados = RAIZ_PROYECTO / cfg.CARPETA_RESULTADOS / nombre_modelo
-    carpeta_modelos.mkdir(parents=True, exist_ok=True)
+    version = versiones.siguiente_version(nombre_modelo)
+    etiqueta_modelo = versiones.etiqueta(nombre_modelo, version)
+
+    ruta_modelo = versiones.ruta_modelo(nombre_modelo, version)
+    carpeta_resultados = versiones.carpeta_resultados(nombre_modelo, version)
+    ruta_modelo.parent.mkdir(parents=True, exist_ok=True)
     carpeta_resultados.mkdir(parents=True, exist_ok=True)
 
-    ruta_modelo = carpeta_modelos / f"{nombre_modelo}.keras"
     ruta_historial = carpeta_resultados / "historial.csv"
     ruta_metricas = carpeta_resultados / "metricas.json"
     ruta_cm_csv = carpeta_resultados / "matriz_confusion.csv"
@@ -145,7 +149,8 @@ def entrenar_modelo(
     ruta_curvas_png = carpeta_resultados / "curvas.png"
 
     print("\n" + "=" * 72)
-    print(f"ENTRENANDO MODELO: {nombre_modelo.upper()}")
+    print(f"ENTRENANDO MODELO: {etiqueta_modelo.upper()}")
+    print(f"Se guardará en: {ruta_modelo.name} y {carpeta_resultados.name}/")
     print("=" * 72)
     print(
         f"Épocas máx.: {epocas} | Batch: {batch_size} | LR inicial: {learning_rate} "
@@ -225,7 +230,7 @@ def entrenar_modelo(
     df_historial = pd.DataFrame(historia.history)
     df_historial.insert(0, "epoch", range(1, len(df_historial) + 1))
     df_historial.to_csv(ruta_historial, index=False)
-    _guardar_curvas(df_historial, nombre_modelo, ruta_curvas_png)
+    _guardar_curvas(df_historial, etiqueta_modelo, ruta_curvas_png)
 
     # Evaluación en el conjunto de Test (con los mejores pesos restaurados)
     print("\nEvaluando mejores pesos en el conjunto de Test...")
@@ -245,11 +250,12 @@ def entrenar_modelo(
 
     df_cm = pd.DataFrame(cm, index=clases, columns=clases)
     df_cm.to_csv(ruta_cm_csv)
-    _guardar_matriz_confusion(cm, clases, nombre_modelo, ruta_cm_png)
+    _guardar_matriz_confusion(cm, clases, etiqueta_modelo, ruta_cm_png)
 
     mejor_epoca = int(df_historial["val_loss"].idxmin() + 1)
     metricas = {
         "modelo": nombre_modelo,
+        "version": version,
         "fecha_entrenamiento": datetime.now().isoformat(timespec="seconds"),
         "estrategia": "desde_cero" if nombre_modelo == "cnn_propia" else "feature_extraction",
         "hiperparametros": {
@@ -315,7 +321,7 @@ def entrenar_modelo(
         json.dump(metricas, f, indent=2, ensure_ascii=False)
 
     print("\n" + "-" * 72)
-    print(f"RESULTADOS EN TEST — {nombre_modelo.upper()}")
+    print(f"RESULTADOS EN TEST — {etiqueta_modelo.upper()}")
     print("-" * 72)
     print(f"  Test Accuracy : {test_accuracy * 100:.2f}%")
     print(f"  Test F1 Macro : {f1_macro * 100:.2f}%")

@@ -6,10 +6,11 @@
 * **Dataset limpio (`dataset/`, 8.200 imágenes `224x224`, recorte ROI MediaPipe, originales + `_flip`):**
   * `A/`: 1.600 | `E/`: 1.800 | `I/`: 1.600 | `O/`: 1.600 | `U/`: 1.600.
   * **División fija sin fuga de datos (`metadata/splits.csv`, `seed=42`):** Train 5.740 (70%) | Val 1.230 (15%) | Test 1.230 (15%), estratificada por `etiqueta + usuario` y agrupando cada original con su `_flip`.
-* **Estado actual (iteración v3 de `cnn_propia` preparada, pendiente de entrenar):**
+* **Estado actual (iteración v3 de `cnn_propia` entrenada y probada en webcam):**
   * Iteración **v2 completada** para los 3 modelos: **`cnn_propia`** `99.51%`, **`mobilenetv2`** `99.02%` y **`resnet50`** `99.84%` en Test (ver sección 5).
+  * **`cnn_propia` v3 entrenada:** `99.84%` en Test (2 errores), validación estable y menor `val_loss` que la v2. En la **prueba con webcam** acierta O y U, pero falla con A y E y es sensible a la iluminación con A e I (ver sección 4).
   * **Reorganización del proyecto** (rama `reorganizacion-config-hiperparametros`, pendiente de pull request a `main`): `src/` dividido por fases, `resultados/` con una carpeta por modelo y `config.py` dividido en `config/captura.py` y `config/entrenamiento.py`, con todos los hiperparámetros parametrizados (ver sección 2).
-  * **Iteración v3 de `cnn_propia`** con nuevos hiperparámetros ya configurada, pendiente de entrenar (ver sección 4). La v2 se conserva como `modelos/cnn_propia_v2.keras` y `resultados/cnn_propia_v2/`.
+  * **Versionado automático de modelos:** cada entrenamiento crea `<modelo>_v<N>` sin sobrescribir los anteriores (ver sección 2).
   * **Limitación detectada en la evaluación:** los porcentajes de Test son optimistas porque la división es foto a foto (ver sección 6).
 
 ## 2. Arquitectura y estructura de archivos relevantes
@@ -20,18 +21,32 @@
 * `src/`:
   * `captura/` — Captura y dataset: `hand_detector.py`, `capture_manager.py`, `video_manager.py`, `invertir_dataset.py`.
   * `entrenamiento/` — Entrenamiento en Keras: `data_pipeline.py`, `modelos.py`, `entrenar.py`.
+  * `versiones.py` — Numeración automática de versiones, compartida por `entrenar.py`, `evaluar.py` y `demo_webcam.py`.
   * `evaluacion/` — Comparativa (`evaluar.py`) y demo en tiempo real optimizada: `demo_webcam.py` (ROI automático MediaPipe por defecto, inferencia compilada con `@tf.function`, hilo asíncrono sin bloqueos de cámara/teclado y carga bajo demanda con teclas `1`, `2`, `3`).
-* `modelos/` — `cnn_propia_v2.keras` (14,0 MB, copia de la v2), `mobilenetv2.keras` (9,7 MB) y `resnet50.keras` (95,1 MB). `cnn_propia.keras` se generará al entrenar la v3.
-* `resultados/` — Una carpeta por modelo con `metricas.json`, `historial.csv`, `curvas.png` y `matriz_confusion.csv/.png`:
-  * `cnn_propia_v2/` (v2 conservada), `mobilenetv2/` y `resnet50/`. `cnn_propia/` se generará al entrenar la v3.
-  * `comparativa/` — `comparativa_modelos.csv`, `curvas.png`, `metricas.png` y `matrices_confusion.png`.
+* **Versionado de modelos (`src/versiones.py`):**
+  * Cada entrenamiento crea una versión nueva: `modelos/<modelo>_v<N>.keras` y `resultados/<modelo>_v<N>/`. Nunca sobrescribe versiones anteriores.
+  * El número es automático: uno más que la última versión existente de ese modelo.
+  * Una versión está **completa** cuando tiene su `.keras` y su `metricas.json`. Si un entrenamiento se cancela a medias, esa versión no se usa, pero su número no se reutiliza.
+  * Las leyendas, los títulos de las gráficas, la tabla comparativa y la demo muestran la versión como **iteración**: `cnn_propia (iter. 3)`, `CNN Propia (iter. 3)`. En los nombres de fichero se usa `_v<N>`.
+  * **Por qué "iter." y no "v":** el "V2" de **MobileNetV2** es parte del nombre de la arquitectura (segunda versión de MobileNet de Google, 2018), y Keras también tiene una arquitectura llamada **ResNet50V2** distinta de la que usamos. Etiquetas como "mobilenetv2 v2" o "resnet50 v2" se confundían con esos nombres.
+* **Numeración de las iteraciones existentes:**
+  * **Iteración 1:** primera ronda de los 3 modelos (20 épocas, sin augmentation de luz). Sus ficheros **no se conservan** (la iteración 2 los sobrescribió antes de existir la numeración); solo quedan sus resultados en la sección 5.
+  * **Iteración 2:** `cnn_propia_v2`, `mobilenetv2_v2` y `resnet50_v2`.
+  * **Iteración 3:** `cnn_propia_v3`. `mobilenetv2` y `resnet50` siguen en la iteración 2 (al reentrenarlos se guardarán como `_v3`).
+* **Entorno de Python:** ejecutar siempre con el `.venv` (Python 3.10.11). Con el Python global (3.13) falla con `ModuleNotFoundError: No module named 'keras'`. En VS Code, seleccionar el intérprete `.venv` (`Ctrl+Shift+P` → *Python: Select Interpreter*).
+  * `evaluar.py` y `demo_webcam.py` usan por defecto la **última versión** de cada modelo. Con `--version MODELO=N` se elige otra.
+* `modelos/` — `cnn_propia_v2.keras`, `cnn_propia_v3.keras` (14,0 MB cada uno), `mobilenetv2_v2.keras` (9,7 MB) y `resnet50_v2.keras` (95,1 MB). La v1 de los tres modelos no se conserva.
+* `resultados/` — Una carpeta por versión (`cnn_propia_v2/`, `cnn_propia_v3/`, `mobilenetv2_v2/`, `resnet50_v2/`) con `metricas.json`, `historial.csv`, `curvas.png` y `matriz_confusion.csv/.png`, más:
+  * `comparativa/` — `comparativa_modelos.csv` (con columna `version`), `curvas.png`, `metricas.png` y `matrices_confusion.png`. Se regenera con cada ejecución de `evaluar.py`.
 * `metricas.json` guarda, además de los resultados, todos los hiperparámetros usados (augmentation, arquitectura y callbacks), para saber con qué configuración salió cada resultado.
 * **Comandos:**
   ```powershell
   python main.py                                       # Capturar fotos
-  python src/entrenamiento/entrenar.py --modelo todos  # Entrenar (o --modelo cnn_propia)
-  python src/evaluacion/evaluar.py                     # Comparar modelos
-  python src/evaluacion/demo_webcam.py                 # Demo en tiempo real
+  python src/entrenamiento/entrenar.py --modelo todos  # Entrenar (crea una versión nueva; o --modelo cnn_propia)
+  python src/evaluacion/evaluar.py                     # Comparar la última versión de cada modelo
+  python src/evaluacion/evaluar.py --version cnn_propia=2 --version cnn_propia=3   # Comparar versiones
+  python src/evaluacion/demo_webcam.py                 # Demo con la última versión de cada modelo
+  python src/evaluacion/demo_webcam.py --version cnn_propia=2                      # Demo con una versión anterior
   ```
 
 ## 3. Decisiones técnicas y mejoras aplicadas en la iteración v2 (igualdad entre los 3 modelos)
@@ -45,7 +60,7 @@
   * Doble `Conv2D` en bloques 3 y 4 (`32 -> 64 -> 128x2 -> 256x2`), regularización **`L2(1e-4)`**, **`SpatialDropout2D(0.15)`** y **`Dropout(0.4)`** en la cabecera densa (`128` neuronas).
   * Parámetros: **1.162.213 totales (1.160.485 entrenables)** frente a 2.264.389 de `MobileNetV2` (6.405 entrenables) y 23.597.957 de `ResNet50` (10.245 entrenables).
 
-## 4. Iteración v3 de `cnn_propia` (configurada, pendiente de entrenar)
+## 4. Iteración v3 de `cnn_propia`
 
 * **Motivación (análisis de `resultados/cnn_propia_v2/historial.csv`):**
   * La mejor época de la v2 fue la **30 de 30**: el modelo seguía aprendiendo cuando se cortó el entrenamiento.
@@ -65,9 +80,46 @@
 | `AUG_CONTRASTE` | 0.20 | **0.30** | Más robustez a la iluminación y a cámaras distintas |
 
 * Sin cambios: arquitectura, `BATCH_SIZE = 32`, `Dropout(0.4)`, `L2(1e-4)` y `TAMANO_IMAGEN = (224, 224)`.
-* **Tiempo estimado:** unas 2,5–3 horas en CPU (unos 3 min por época, máximo 60 épocas).
-* **Criterios para considerar que la v3 mejora a la v2:** validación sin saltos bruscos, mejor época antes de la última (que pare el EarlyStopping) y `val_loss` final menor que la de la v2 (`0.1134`).
-* **Aviso para la comparativa:** el augmentation y los parámetros del bucle de entrenamiento son comunes a los 3 modelos. Si solo se reentrena `cnn_propia`, su v3 debe compararse con su v2, no con `mobilenetv2` y `resnet50` (entrenados con los valores de v2).
+* **Aviso para la comparativa:** el augmentation y los parámetros del bucle de entrenamiento son comunes a los 3 modelos. Solo se ha reentrenado `cnn_propia`, así que su v3 debe compararse con su v2, no con `mobilenetv2` y `resnet50` (entrenados con los valores de v2).
+
+### Resultados en Test (1.230 imágenes)
+
+| Métrica | `cnn_propia` v2 | `cnn_propia` v3 |
+| :--- | :---: | :---: |
+| Test Accuracy | 99.51% | **99.84%** |
+| Test F1 Macro | 99.52% | **99.84%** |
+| Errores totales | 6 | **2** (los dos, `E->O`) |
+| Errores en A/E/O | 2 | 2 |
+| Test Loss | 0.1154 | **0.0947** |
+| Mejor `val_loss` | 0.1134 | **0.0889** |
+| Mejor `val_accuracy` | 99.84% | **100%** |
+| Épocas ejecutadas (mejor) | 30 (30) | 60 (59) |
+| Tiempo (CPU) | 91.71 min | 161.25 min |
+
+* **Criterios fijados antes de entrenar:**
+  1. Validación estable: **cumplido**. A partir de la época 19 la validación se mantiene siempre entre el 98% y el 100% (en la v2 había caídas al 89.5% en la época 28).
+  2. `val_loss` menor que la de la v2: **cumplido** (`0.0889` frente a `0.1134`).
+  3. Mejor época antes de la última: **casi**. Fue la 59 de 60 y el EarlyStopping no llegó a actuar, pero en las últimas 15 épocas la `val_loss` solo bajó de `0.0915` a `0.0889`: el modelo estaba prácticamente estabilizado.
+* **Saltos en las primeras épocas (1–13):** la validación oscila mucho (por ejemplo, 80% → 55% → 85% en las épocas 7–9) mientras la accuracy de train sube de forma suave. Causas:
+  * **BatchNormalization:** en validación usa una media acumulada de los batches anteriores que va retrasada respecto a unos pesos que cambian mucho al principio. Afecta a redes entrenadas desde cero, no a `mobilenetv2` y `resnet50` (base congelada).
+  * **Learning rate alto al principio:** en cuanto `ReduceLROnPlateau` lo baja a `2.5e-4` (época 14), la validación salta al 98.9% y se estabiliza.
+  * Probablemente el modelo falla vocales enteras en esas épocas (cada vocal es un 20% de validación), de ahí caídas de 20–30 puntos.
+  * No afecta al modelo final (`ModelCheckpoint` guarda la época con mejor `val_loss`). Posibles mejoras para una v4: *warmup* del learning rate, `BatchNormalization(momentum=0.9)` o batch de 64.
+
+### Prueba en directo con webcam (`demo_webcam.py`, `cnn_propia` v3)
+
+| Vocal | Poca luz | Luz directa frontal |
+| :---: | :--- | :--- |
+| **A** | Acierta | Falla: predice **E** o **I** |
+| **E** | Falla: predice *(pendiente de completar)* | Falla: predice *(pendiente de completar)* |
+| **I** | Falla: confunde con **A** | Acierta |
+| **O** | Acierta | Acierta |
+| **U** | Acierta | Acierta |
+
+* **Conclusión:** el 99.84% de Test **no se traslada a la webcam**. Confirma la limitación de la sección 6: el Test tiene fotos casi idénticas a las de Train y no mide la generalización a condiciones nuevas.
+* **La iluminación cambia la predicción:** A falla con luz frontal y acierta con poca luz, e I justo al revés. El modelo depende de cómo se ve la mano con una luz concreta, no solo de la forma del gesto. El augmentation de brillo y contraste (±30%) no basta para cubrir esas diferencias.
+* **Vocales problemáticas: A, E e I**, las de forma más parecida (puño cerrado con distinta posición del pulgar o del meñique). O y U, con formas muy distintas, son robustas.
+* **Ideas para mejorar:** capturar fotos con luz directa frontal (la condición que más falla), subir el augmentation de brillo/contraste, comparar en directo con `mobilenetv2` y `resnet50` en las mismas condiciones, y medir con la evaluación dejando una persona fuera (sección 6).
 
 ## 5. Resultados experimentales en Test (1.230 imágenes): v2 vs v1
 
@@ -105,12 +157,13 @@
 * Complementar con una prueba en directo con `demo_webcam.py` (unas 20 repeticiones por vocal y persona, con luz y fondo distintos a los de la captura).
 
 ## 7. Próximos pasos
-1. **Entrenar la v3 de `cnn_propia`** en la rama `reorganizacion-config-hiperparametros` (dejarlo por la noche):
+1. Completar en la sección 4 qué predice la v3 con la **E**.
+2. **Reentrenar `mobilenetv2` y `resnet50` con los hiperparámetros de la iteración 3** (se guardarán como `_v3`), para que la comparativa sea en igualdad de condiciones. Entrenar solo esos dos (con `--modelo todos` se reentrenaría también `cnn_propia` como `_v4`). Tiempo estimado: 1,5–3 horas.
    ```powershell
-   .\.venv\Scripts\Activate.ps1
-   python src/entrenamiento/entrenar.py --modelo cnn_propia
+   python src/entrenamiento/entrenar.py --modelo mobilenetv2; python src/entrenamiento/entrenar.py --modelo resnet50
    ```
-2. Comparar las curvas de la v3 (`resultados/cnn_propia/curvas.png`) con las de la v2 (`resultados/cnn_propia_v2/curvas.png`) y subir el resultado a la rama.
-3. Abrir el pull request hacia `main`, avisar al grupo (`config.py` pasa a `config/captura.py`: cada uno debe volver a poner su `USUARIO`) y hacer el merge cuando la v3 esté entrenada.
-4. Implementar la evaluación **dejando una persona fuera** (sección 6).
-5. Probar la demo en directo con webcam y redactar la memoria final integrando las tablas v1, v2 y v3 y las gráficas de `resultados/`.
+3. Repetir la prueba con webcam con los 3 modelos en las mismas condiciones de luz, para saber si los fallos con A, E e I son de la CNN propia o de todos los modelos.
+4. Abrir el pull request de `reorganizacion-config-hiperparametros` hacia `main`, avisar al grupo (`config.py` pasa a `config/captura.py`: cada uno debe volver a poner su `USUARIO`; los modelos pasan a llamarse `<modelo>_v<N>.keras`) y hacer el merge.
+5. Implementar la evaluación **dejando una persona fuera** (sección 6).
+6. Según los resultados, preparar una v4 orientada a la robustez a la iluminación (más fotos con luz frontal, augmentation de brillo/contraste más fuerte, *warmup* del learning rate).
+7. Redactar la memoria final integrando las tablas v1, v2 y v3, la prueba con webcam y las gráficas de `resultados/`.

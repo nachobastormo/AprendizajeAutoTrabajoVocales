@@ -113,14 +113,14 @@ AprendizajeAutoTrabajoVocales/
 │   │   ├── data_pipeline.py    # División Train/Val/Test y preprocesado
 │   │   ├── modelos.py          # Arquitecturas: cnn_propia, mobilenetv2, resnet50
 │   │   └── entrenar.py         # python src/entrenamiento/entrenar.py --modelo todos
-│   └── evaluacion/             # 3. Probar y comparar
-│       ├── evaluar.py          # python src/evaluacion/evaluar.py
-│       └── demo_webcam.py      # python src/evaluacion/demo_webcam.py
-├── modelos/                # Modelos entrenados (.keras)
+│   ├── evaluacion/             # 3. Probar y comparar
+│   │   ├── evaluar.py          # python src/evaluacion/evaluar.py
+│   │   └── demo_webcam.py      # python src/evaluacion/demo_webcam.py
+│   └── versiones.py            # Numeración automática de versiones (v1, v2, v3...)
+├── modelos/                # Modelos entrenados: <modelo>_v<N>.keras (p. ej. cnn_propia_v3.keras)
 ├── resultados/
-│   ├── cnn_propia/         # metricas.json, historial.csv, curvas.png, matriz_confusion.csv/.png
-│   ├── mobilenetv2/        # (mismos ficheros)
-│   ├── resnet50/           # (mismos ficheros)
+│   ├── cnn_propia_v3/      # Una carpeta por versión: metricas.json, historial.csv, curvas.png, matriz_confusion.csv/.png
+│   ├── ...
 │   └── comparativa/        # comparativa_modelos.csv, curvas.png, metricas.png, matrices_confusion.png
 ├── dataset/                # Imágenes recortadas (224x224) organizadas por clase
 │   ├── A/
