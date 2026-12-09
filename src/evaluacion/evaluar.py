@@ -1,15 +1,16 @@
 """Evaluación comparativa de los modelos entrenados para la memoria del proyecto.
 
-Lee los ficheros `resultados/<modelo>_metricas.json` y
-`resultados/<modelo>_historial.csv` generados por `src/entrenar.py` y produce:
-- Tabla comparativa en consola y en `resultados/comparativa_modelos.csv`
-- `resultados/comparativa_curvas.png` (Accuracy y Loss en validación)
-- `resultados/comparativa_metricas.png` (Accuracy, F1 Macro, Tiempo y Parámetros)
-- `resultados/comparativa_matrices_confusion.png` (matrices lado a lado)
+Lee los ficheros `resultados/<modelo>/metricas.json` y
+`resultados/<modelo>/historial.csv` generados por `src/entrenamiento/entrenar.py` y
+guarda en `resultados/comparativa/`:
+- Tabla comparativa en consola y en `comparativa_modelos.csv`
+- `curvas.png` (Accuracy y Loss en validación)
+- `metricas.png` (Accuracy, F1 Macro, Tiempo y Parámetros)
+- `matrices_confusion.png` (matrices lado a lado)
 - Desglose específico de errores entre las vocales similares A, E y O.
 
 Uso:
-    python src/evaluar.py
+    python src/evaluacion/evaluar.py
 """
 
 from __future__ import annotations
@@ -26,11 +27,11 @@ import seaborn as sns
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
+RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
 if str(RAIZ_PROYECTO) not in sys.path:
     sys.path.insert(0, str(RAIZ_PROYECTO))
 
-import config  # noqa: E402
+from config import entrenamiento as cfg  # noqa: E402
 
 MODELOS_DISPONIBLES = ("cnn_propia", "mobilenetv2", "resnet50")
 
@@ -40,8 +41,8 @@ def cargar_resultados_disponibles(carpeta_resultados: Path) -> tuple[list[dict],
     metricas = []
     historiales = {}
     for nombre in MODELOS_DISPONIBLES:
-        ruta_json = carpeta_resultados / f"{nombre}_metricas.json"
-        ruta_csv = carpeta_resultados / f"{nombre}_historial.csv"
+        ruta_json = carpeta_resultados / nombre / "metricas.json"
+        ruta_csv = carpeta_resultados / nombre / "historial.csv"
         if ruta_json.exists():
             with open(ruta_json, "r", encoding="utf-8") as f:
                 metricas.append(json.load(f))
@@ -168,25 +169,28 @@ def graficar_matrices_lado_a_lado(metricas: list[dict], ruta_png: Path) -> None:
 
 
 def generar_comparativa() -> None:
-    carpeta_resultados = RAIZ_PROYECTO / config.CARPETA_RESULTADOS
+    carpeta_resultados = RAIZ_PROYECTO / cfg.CARPETA_RESULTADOS
     metricas, historiales = cargar_resultados_disponibles(carpeta_resultados)
 
     if not metricas:
         print(
             "No se encontraron resultados todavía en `resultados/`.\n"
             "Entrena primero al menos un modelo con:\n"
-            "  python src/entrenar.py --modelo cnn_propia"
+            "  python src/entrenamiento/entrenar.py --modelo cnn_propia"
         )
         return
 
+    carpeta_comparativa = carpeta_resultados / "comparativa"
+    carpeta_comparativa.mkdir(parents=True, exist_ok=True)
+
     df_comp = construir_tabla_comparativa(metricas)
-    ruta_csv = carpeta_resultados / "comparativa_modelos.csv"
+    ruta_csv = carpeta_comparativa / "comparativa_modelos.csv"
     df_comp.to_csv(ruta_csv, index=False)
 
-    graficar_curvas_comparativas(historiales, carpeta_resultados / "comparativa_curvas.png")
-    graficar_barras_comparativas(df_comp, carpeta_resultados / "comparativa_metricas.png")
+    graficar_curvas_comparativas(historiales, carpeta_comparativa / "curvas.png")
+    graficar_barras_comparativas(df_comp, carpeta_comparativa / "metricas.png")
     graficar_matrices_lado_a_lado(
-        metricas, carpeta_resultados / "comparativa_matrices_confusion.png"
+        metricas, carpeta_comparativa / "matrices_confusion.png"
     )
 
     print("=" * 80)
@@ -207,7 +211,7 @@ def generar_comparativa() -> None:
             f"E->O:{err['E_como_O']}, O->E:{err['O_como_E']})"
         )
 
-    print(f"\nArchivos guardados en: {carpeta_resultados}")
+    print(f"\nArchivos guardados en: {carpeta_comparativa}")
 
 
 if __name__ == "__main__":

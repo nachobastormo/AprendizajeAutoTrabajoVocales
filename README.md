@@ -37,9 +37,9 @@ pip install -r requirements.txt
 
 ## 3. IMPORTANTE: Poner tu nombre antes de capturar
 
-Para que no se pisen los nombres de las imágenes cuando los 4 subamos nuestras fotos a GitHub, **cada uno debe poner su nombre en `config.py`** antes de empezar:
+Para que no se pisen los nombres de las imágenes cuando los 4 subamos nuestras fotos a GitHub, **cada uno debe poner su nombre en `config/captura.py`** antes de empezar:
 
-1. Abre el archivo **`config.py`**.
+1. Abre el archivo **`config/captura.py`**.
 2. En la línea 4, cambia el valor de `USUARIO` por tu nombre (en minúsculas, sin espacios ni tildes):
    ```python
    USUARIO = "nacho"   # <-- Cámbialo por tu nombre: "pablo", "lucia", etc.
@@ -98,13 +98,30 @@ Para conseguir una buena **variabilidad lumínica** y que la CNN funcione en cua
 ```text
 AprendizajeAutoTrabajoVocales/
 ├── main.py                 # Programa principal (ejecutar este archivo)
-├── config.py               # Configuración (cambiar aquí USUARIO = "tu_nombre")
+├── config/
+│   ├── captura.py          # Configuración de la captura (cambiar aquí USUARIO = "tu_nombre")
+│   └── entrenamiento.py    # Hiperparámetros de entrenamiento, augmentation y arquitecturas
 ├── requirements.txt        # Dependencias del proyecto
 ├── README.md               # Esta guía
 ├── src/
-│   ├── hand_detector.py    # Detección con MediaPipe y cálculo del recorte cuadrado (ROI)
-│   ├── capture_manager.py  # Guardado automático de fotos y registro en CSV
-│   └── video_manager.py    # Grabación del vídeo original de la sesión
+│   ├── captura/                # 1. Crear el dataset
+│   │   ├── hand_detector.py    # Detección con MediaPipe y cálculo del recorte cuadrado (ROI)
+│   │   ├── capture_manager.py  # Guardado automático de fotos y registro en CSV
+│   │   ├── video_manager.py    # Grabación del vídeo original de la sesión
+│   │   └── invertir_dataset.py # Genera las copias en espejo (_flip) del dataset
+│   ├── entrenamiento/          # 2. Entrenar los modelos
+│   │   ├── data_pipeline.py    # División Train/Val/Test y preprocesado
+│   │   ├── modelos.py          # Arquitecturas: cnn_propia, mobilenetv2, resnet50
+│   │   └── entrenar.py         # python src/entrenamiento/entrenar.py --modelo todos
+│   └── evaluacion/             # 3. Probar y comparar
+│       ├── evaluar.py          # python src/evaluacion/evaluar.py
+│       └── demo_webcam.py      # python src/evaluacion/demo_webcam.py
+├── modelos/                # Modelos entrenados (.keras)
+├── resultados/
+│   ├── cnn_propia/         # metricas.json, historial.csv, curvas.png, matriz_confusion.csv/.png
+│   ├── mobilenetv2/        # (mismos ficheros)
+│   ├── resnet50/           # (mismos ficheros)
+│   └── comparativa/        # comparativa_modelos.csv, curvas.png, metricas.png, matrices_confusion.png
 ├── dataset/                # Imágenes recortadas (224x224) organizadas por clase
 │   ├── A/
 │   ├── E/

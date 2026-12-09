@@ -14,7 +14,7 @@ Características:
     `Q` / `Esc` -> Salir
 
 Uso desde la raíz del proyecto (con `.venv` activado):
-    python src/demo_webcam.py
+    python src/evaluacion/demo_webcam.py
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from collections import deque
 from pathlib import Path
 
 # Asegurar que la raíz del proyecto sea el directorio de trabajo (evita problemas de rutas con 'º' en Windows)
-RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
+RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
 os.chdir(RAIZ_PROYECTO)
 if str(RAIZ_PROYECTO) not in sys.path:
     sys.path.insert(0, str(RAIZ_PROYECTO))
@@ -38,10 +38,11 @@ import keras  # noqa: E402
 import numpy as np  # noqa: E402
 import tensorflow as tf  # noqa: E402
 
-import config  # noqa: E402
-from src.data_pipeline import obtener_preprocesador  # noqa: E402
+from config import captura as cfg_captura  # noqa: E402
+from config import entrenamiento as cfg  # noqa: E402
+from src.entrenamiento.data_pipeline import obtener_preprocesador  # noqa: E402
 
-CLASES = list(config.VOCALES_VALIDAS)
+CLASES = list(cfg.VOCALES_VALIDAS)
 VENTANA_SUAVIZADO = 5
 NOMBRE_VENTANA = "Demo LSE - Reconocimiento de Vocales (Keras)"
 
@@ -64,7 +65,7 @@ def detectar_modelos_disponibles(carpeta_modelos: Path) -> dict[str, Path]:
     if not disponibles:
         raise FileNotFoundError(
             f"No se encontró ningún modelo `.keras` en {carpeta_modelos}. "
-            "Entrena primero con `python src/entrenar.py --modelo cnn_propia`."
+            "Entrena primero con `python src/entrenamiento/entrenar.py --modelo cnn_propia`."
         )
     return disponibles
 
@@ -78,7 +79,7 @@ def cargar_modelo_unico(tecla: str, ruta: Path) -> dict:
     modelo = keras.models.load_model(ruta, compile=False)
     preprocesar = obtener_preprocesador(meta["clave"])
 
-    alto, ancho = config.TAMANO_IMAGEN
+    alto, ancho = cfg.TAMANO_IMAGEN
 
     @tf.function(input_signature=[tf.TensorSpec(shape=[1, alto, ancho, 3], dtype=tf.float32)])
     def inferir_rapido(lote_rgb: tf.Tensor) -> tf.Tensor:
@@ -470,7 +471,7 @@ def dibujar_hud(
 
 
 def ejecutar_demo(indice_camara: int, modelo_inicial: str, usar_mediapipe: bool) -> None:
-    modelos_disponibles = detectar_modelos_disponibles(RAIZ_PROYECTO / config.CARPETA_MODELOS)
+    modelos_disponibles = detectar_modelos_disponibles(RAIZ_PROYECTO / cfg.CARPETA_MODELOS)
     tecla_inicial = (
         modelo_inicial if modelo_inicial in modelos_disponibles else next(iter(modelos_disponibles))
     )
@@ -480,13 +481,13 @@ def ejecutar_demo(indice_camara: int, modelo_inicial: str, usar_mediapipe: bool)
     detector_manos = None
     modo_mediapipe = usar_mediapipe
     if modo_mediapipe:
-        from src.hand_detector import DetectorManos
+        from src.captura.hand_detector import DetectorManos
 
         detector_manos = DetectorManos()
 
     camara = cv2.VideoCapture(indice_camara)
-    camara.set(cv2.CAP_PROP_FRAME_WIDTH, max(config.ANCHO_CAMARA, 800))
-    camara.set(cv2.CAP_PROP_FRAME_HEIGHT, max(config.ALTO_CAMARA, 480))
+    camara.set(cv2.CAP_PROP_FRAME_WIDTH, max(cfg_captura.ANCHO_CAMARA, 800))
+    camara.set(cv2.CAP_PROP_FRAME_HEIGHT, max(cfg_captura.ALTO_CAMARA, 480))
 
     if not camara.isOpened():
         motor.cerrar()
@@ -533,7 +534,7 @@ def ejecutar_demo(indice_camara: int, modelo_inicial: str, usar_mediapipe: bool)
                 recorte_bgr = frame_limpio[y1:y2, x1:x2]
                 if recorte_bgr.size > 0:
                     miniatura_roi = cv2.resize(
-                        recorte_bgr, config.TAMANO_IMAGEN, interpolation=cv2.INTER_LINEAR
+                        recorte_bgr, cfg.TAMANO_IMAGEN, interpolation=cv2.INTER_LINEAR
                     )
                     motor.enviar_roi(miniatura_roi)
                 else:
@@ -586,7 +587,7 @@ def ejecutar_demo(indice_camara: int, modelo_inicial: str, usar_mediapipe: bool)
             elif tecla in (ord("m"), ord("M")):
                 modo_mediapipe = not modo_mediapipe
                 if modo_mediapipe and detector_manos is None:
-                    from src.hand_detector import DetectorManos
+                    from src.captura.hand_detector import DetectorManos
 
                     detector_manos = DetectorManos()
                 motor.limpiar_historial()
@@ -606,8 +607,8 @@ def parsear_argumentos() -> argparse.Namespace:
     parser.add_argument(
         "--camara",
         type=int,
-        default=config.INDICE_CAMARA,
-        help=f"Índice de la cámara (por defecto: {config.INDICE_CAMARA}).",
+        default=cfg_captura.INDICE_CAMARA,
+        help=f"Índice de la cámara (por defecto: {cfg_captura.INDICE_CAMARA}).",
     )
     parser.add_argument(
         "--modelo-inicial",

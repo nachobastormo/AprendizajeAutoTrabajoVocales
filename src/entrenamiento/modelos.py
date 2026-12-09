@@ -18,75 +18,62 @@ from pathlib import Path
 import keras
 from keras import applications, layers, regularizers
 
-RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
+RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
 if str(RAIZ_PROYECTO) not in sys.path:
     sys.path.insert(0, str(RAIZ_PROYECTO))
 
-import config  # noqa: E402
+from config import entrenamiento as cfg  # noqa: E402
 
 MODELOS_DISPONIBLES = ("cnn_propia", "mobilenetv2", "resnet50")
 
 
 def construir_cnn_propia(
-    input_shape: tuple[int, int, int] = (*config.TAMANO_IMAGEN, 3),
-    num_clases: int = len(config.VOCALES_VALIDAS),
+    input_shape: tuple[int, int, int] = (*cfg.TAMANO_IMAGEN, 3),
+    num_clases: int = len(cfg.VOCALES_VALIDAS),
 ) -> keras.Model:
-    """Modelo 1: CNN propia desde cero (`Sequential`, estilo mini-VGG mejorada).
+    """Modelo 1: CNN propia desde cero (`Sequential`, estilo mini-VGG).
 
-    Estructura:
-    - 4 bloques convolucionales con filtros crecientes (32 -> 64 -> 128x2 -> 256x2),
-      regularización L2 suave (`1e-4`), `BatchNormalization`, `ReLU` y `MaxPooling2D(2, 2)`.
-    - `SpatialDropout2D(0.15)` en los bloques profundos (3 y 4) para reducir dependencia
-      a patrones locales de iluminación/fondo y mejorar la generalización en webcam.
-    - `GlobalAveragePooling2D` + `Dense(128, relu)` + `Dropout(0.4)` + `Dense(5, softmax)`.
+    La arquitectura se define en `config/entrenamiento.py`:
+    - `CNN_BLOQUES`: bloques convolucionales con filtros crecientes. Cada Conv2D va
+      seguida de `BatchNormalization` y `ReLU`; cada bloque termina en `MaxPooling2D`
+      y, si se indica, en `SpatialDropout2D`.
+    - Regularización L2 (`CNN_REGULARIZACION_L2`) en todas las capas con pesos.
+    - Clasificador: `GlobalAveragePooling2D` + `Dense(CNN_UNIDADES_DENSA, relu)`
+      + `Dropout(CNN_DROPOUT_DENSA)` + `Dense(num_clases, softmax)`.
     """
-    reg_l2 = regularizers.l2(1e-4)
-    modelo = keras.Sequential(
-        [
-            keras.Input(shape=input_shape, name="imagen_entrada"),
-            # Bloque 1: bordes y texturas básicas
-            layers.Conv2D(32, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
-            layers.BatchNormalization(),
-            layers.Activation("relu"),
-            layers.MaxPooling2D((2, 2)),
-            # Bloque 2: contornos y dedos
-            layers.Conv2D(64, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
-            layers.BatchNormalization(),
-            layers.Activation("relu"),
-            layers.MaxPooling2D((2, 2)),
-            # Bloque 3 (doble Conv2D): patrones de postura de la mano
-            layers.Conv2D(128, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
-            layers.BatchNormalization(),
-            layers.Activation("relu"),
-            layers.Conv2D(128, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
-            layers.BatchNormalization(),
-            layers.Activation("relu"),
-            layers.MaxPooling2D((2, 2)),
-            layers.SpatialDropout2D(0.15),
-            # Bloque 4 (doble Conv2D): características de alto nivel (diferencias finas A/E/O)
-            layers.Conv2D(256, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
-            layers.BatchNormalization(),
-            layers.Activation("relu"),
-            layers.Conv2D(256, (3, 3), padding="same", use_bias=False, kernel_regularizer=reg_l2),
-            layers.BatchNormalization(),
-            layers.Activation("relu"),
-            layers.MaxPooling2D((2, 2)),
-            layers.SpatialDropout2D(0.15),
-            # Clasificador final
-            layers.GlobalAveragePooling2D(),
-            layers.Dense(128, activation="relu", kernel_regularizer=reg_l2),
-            layers.Dropout(0.4),
-            layers.Dense(num_clases, activation="softmax", name="salida_vocales"),
-        ],
-        name="cnn_propia",
-    )
-    return modelo
+    reg_l2 = regularizers.l2(cfg.CNN_REGULARIZACION_L2)
+    kernel = (cfg.CNN_TAMANO_KERNEL, cfg.CNN_TAMANO_KERNEL)
+    pool = (cfg.CNN_TAMANO_POOL, cfg.CNN_TAMANO_POOL)
+
+    capas: list[layers.Layer] = [keras.Input(shape=input_shape, name="imagen_entrada")]
+
+    for filtros, num_convs, spatial_dropout in cfg.CNN_BLOQUES:
+        for _ in range(num_convs):
+            capas += [
+                layers.Conv2D(
+                    filtros, kernel, padding="same", use_bias=False, kernel_regularizer=reg_l2
+                ),
+                layers.BatchNormalization(),
+                layers.Activation("relu"),
+            ]
+        capas.append(layers.MaxPooling2D(pool))
+        if spatial_dropout > 0:
+            capas.append(layers.SpatialDropout2D(spatial_dropout))
+
+    # Clasificador final
+    capas += [
+        layers.GlobalAveragePooling2D(),
+        layers.Dense(cfg.CNN_UNIDADES_DENSA, activation="relu", kernel_regularizer=reg_l2),
+        layers.Dropout(cfg.CNN_DROPOUT_DENSA),
+        layers.Dense(num_clases, activation="softmax", name="salida_vocales"),
+    ]
+    return keras.Sequential(capas, name="cnn_propia")
 
 
 def construir_mobilenetv2(
-    input_shape: tuple[int, int, int] = (*config.TAMANO_IMAGEN, 3),
-    num_clases: int = len(config.VOCALES_VALIDAS),
-    entrenar_base: bool = False,
+    input_shape: tuple[int, int, int] = (*cfg.TAMANO_IMAGEN, 3),
+    num_clases: int = len(cfg.VOCALES_VALIDAS),
+    entrenar_base: bool = cfg.TL_ENTRENAR_BASE,
 ) -> keras.Model:
     """Modelo 2: Transfer Learning con `MobileNetV2` (pesos `imagenet`).
 
@@ -96,7 +83,7 @@ def construir_mobilenetv2(
     """
     entradas = keras.Input(shape=input_shape, name="imagen_entrada")
     base = applications.MobileNetV2(
-        weights="imagenet",
+        weights=cfg.TL_PESOS,
         include_top=False,
         input_shape=input_shape,
     )
@@ -104,16 +91,16 @@ def construir_mobilenetv2(
 
     x = base(entradas, training=False)
     x = layers.GlobalAveragePooling2D(name="gap")(x)
-    x = layers.Dropout(0.3, name="dropout_cabecera")(x)
+    x = layers.Dropout(cfg.TL_DROPOUT_CABECERA, name="dropout_cabecera")(x)
     salidas = layers.Dense(num_clases, activation="softmax", name="salida_vocales")(x)
 
     return keras.Model(inputs=entradas, outputs=salidas, name="mobilenetv2")
 
 
 def construir_resnet50(
-    input_shape: tuple[int, int, int] = (*config.TAMANO_IMAGEN, 3),
-    num_clases: int = len(config.VOCALES_VALIDAS),
-    entrenar_base: bool = False,
+    input_shape: tuple[int, int, int] = (*cfg.TAMANO_IMAGEN, 3),
+    num_clases: int = len(cfg.VOCALES_VALIDAS),
+    entrenar_base: bool = cfg.TL_ENTRENAR_BASE,
 ) -> keras.Model:
     """Modelo 3: Transfer Learning con `ResNet50` (pesos `imagenet`).
 
@@ -123,7 +110,7 @@ def construir_resnet50(
     """
     entradas = keras.Input(shape=input_shape, name="imagen_entrada")
     base = applications.ResNet50(
-        weights="imagenet",
+        weights=cfg.TL_PESOS,
         include_top=False,
         input_shape=input_shape,
     )
@@ -131,7 +118,7 @@ def construir_resnet50(
 
     x = base(entradas, training=False)
     x = layers.GlobalAveragePooling2D(name="gap")(x)
-    x = layers.Dropout(0.3, name="dropout_cabecera")(x)
+    x = layers.Dropout(cfg.TL_DROPOUT_CABECERA, name="dropout_cabecera")(x)
     salidas = layers.Dense(num_clases, activation="softmax", name="salida_vocales")(x)
 
     return keras.Model(inputs=entradas, outputs=salidas, name="resnet50")
@@ -139,9 +126,9 @@ def construir_resnet50(
 
 def construir_modelo(
     nombre: str,
-    input_shape: tuple[int, int, int] = (*config.TAMANO_IMAGEN, 3),
-    num_clases: int = len(config.VOCALES_VALIDAS),
-    entrenar_base: bool = False,
+    input_shape: tuple[int, int, int] = (*cfg.TAMANO_IMAGEN, 3),
+    num_clases: int = len(cfg.VOCALES_VALIDAS),
+    entrenar_base: bool = cfg.TL_ENTRENAR_BASE,
 ) -> keras.Model:
     """Fábrica común para instanciar cualquiera de los 3 modelos por nombre."""
     nombre = nombre.lower().strip()
@@ -160,7 +147,7 @@ def construir_modelo(
 
 def compilar_modelo(
     modelo: keras.Model,
-    learning_rate: float = config.LEARNING_RATE,
+    learning_rate: float = cfg.LEARNING_RATE,
 ) -> keras.Model:
     """Compila el modelo con optimizador, pérdida y métricas idénticas para los 3 modelos."""
     modelo.compile(

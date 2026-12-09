@@ -1,19 +1,19 @@
 import os
 import cv2
-import config
+from config import captura as cfg
 
 
 class GestorVideo:
     def __init__(self, id_sesion, ancho, alto):
-        os.makedirs(config.CARPETA_VIDEOS, exist_ok=True)
+        os.makedirs(cfg.CARPETA_VIDEOS, exist_ok=True)
         self.nombre_video = f"sesion_{id_sesion}.mp4"
-        self.ruta_video = os.path.join(config.CARPETA_VIDEOS, self.nombre_video)
+        self.ruta_video = os.path.join(cfg.CARPETA_VIDEOS, self.nombre_video)
 
         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
         self.escritor = cv2.VideoWriter(
             self.ruta_video,
             fourcc,
-            config.FPS_VIDEO,
+            cfg.FPS_VIDEO,
             (ancho, alto)
         )
 

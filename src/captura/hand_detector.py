@@ -4,7 +4,7 @@ import numpy as np
 import mediapipe as mp
 from mediapipe.python import solution_base
 
-import config
+from config import captura as cfg
 
 # Ajuste para que MediaPipe funcione en Windows aunque la ruta tenga caracteres como 'º' o tildes
 _ruta_relativa_sb = os.path.relpath(solution_base.__file__)
@@ -18,9 +18,9 @@ class DetectorManos:
         self.mp_dibujo = mp.solutions.drawing_utils
         self.hands = self.mp_hands.Hands(
             static_image_mode=False,
-            max_num_hands=config.MAX_MANOS,
-            min_detection_confidence=config.CONFIANZA_DETECCION,
-            min_tracking_confidence=config.CONFIANZA_SEGUIMIENTO
+            max_num_hands=cfg.MAX_MANOS,
+            min_detection_confidence=cfg.CONFIANZA_DETECCION,
+            min_tracking_confidence=cfg.CONFIANZA_SEGUIMIENTO
         )
 
     def detectar(self, fotograma):
@@ -55,7 +55,7 @@ class DetectorManos:
         y_min, y_max = min(ys), max(ys)
 
         # Hacer que el recorte sea cuadrado usando el lado mayor + margen
-        lado = max(x_max - x_min, y_max - y_min) + 2 * config.MARGEN_ROI_PIXELES
+        lado = max(x_max - x_min, y_max - y_min) + 2 * cfg.MARGEN_ROI_PIXELES
         centro_x = (x_min + x_max) // 2
         centro_y = (y_min + y_max) // 2
 
@@ -78,7 +78,7 @@ class DetectorManos:
         recorte = fotograma_limpio[y1:y2, x1:x2]
         if recorte.size == 0:
             return None
-        return cv2.resize(recorte, (config.TAMANO_ROI, config.TAMANO_ROI))
+        return cv2.resize(recorte, (cfg.TAMANO_ROI, cfg.TAMANO_ROI))
 
     def dibujar_mano(self, fotograma, mano_landmarks, caja_roi=None):
         """Dibuja los 21 puntos, sus conexiones y el recuadro verde del ROI."""
@@ -104,7 +104,7 @@ class DetectorManos:
         arr_anterior = np.array(puntos_anteriores)
 
         distancia_media = np.mean(np.linalg.norm(arr_actual - arr_anterior, axis=1))
-        return distancia_media >= config.UMBRAL_MOVIMIENTO_MANO
+        return distancia_media >= cfg.UMBRAL_MOVIMIENTO_MANO
 
     def cerrar(self):
         self.hands.close()

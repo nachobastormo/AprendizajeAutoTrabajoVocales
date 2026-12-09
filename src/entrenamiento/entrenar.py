@@ -1,18 +1,18 @@
 """Script de entrenamiento y evaluación individual en Keras para los 3 modelos LSE.
 
 Uso desde la raíz del proyecto (con `.venv` activado):
-    python src/entrenar.py --modelo cnn_propia
-    python src/entrenar.py --modelo mobilenetv2
-    python src/entrenar.py --modelo resnet50
-    python src/entrenar.py --modelo todos
+    python src/entrenamiento/entrenar.py --modelo cnn_propia
+    python src/entrenamiento/entrenar.py --modelo mobilenetv2
+    python src/entrenamiento/entrenar.py --modelo resnet50
+    python src/entrenamiento/entrenar.py --modelo todos
 
 Guarda automáticamente en `modelos/` y `resultados/`:
 - `modelos/<modelo>.keras`                 (mejor modelo según `val_loss`)
-- `resultados/<modelo>_historial.csv`      (accuracy, loss y lr por época)
-- `resultados/<modelo>_metricas.json`      (métricas de test, F1, tiempo, parámetros)
-- `resultados/<modelo>_matriz_confusion.csv`
-- `resultados/<modelo>_matriz_confusion.png`
-- `resultados/<modelo>_curvas.png`
+- `resultados/<modelo>/historial.csv`         (accuracy, loss y lr por época)
+- `resultados/<modelo>/metricas.json`         (métricas de test, F1, tiempo, parámetros)
+- `resultados/<modelo>/matriz_confusion.csv`
+- `resultados/<modelo>/matriz_confusion.png`
+- `resultados/<modelo>/curvas.png`
 """
 
 from __future__ import annotations
@@ -35,13 +35,13 @@ from sklearn.utils.class_weight import compute_class_weight
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
+RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
 if str(RAIZ_PROYECTO) not in sys.path:
     sys.path.insert(0, str(RAIZ_PROYECTO))
 
-import config  # noqa: E402
-from src.data_pipeline import cargar_datasets  # noqa: E402
-from src.modelos import (  # noqa: E402
+from config import entrenamiento as cfg  # noqa: E402
+from src.entrenamiento.data_pipeline import cargar_datasets  # noqa: E402
+from src.entrenamiento.modelos import (  # noqa: E402
     MODELOS_DISPONIBLES,
     compilar_modelo,
     construir_modelo,
@@ -123,26 +123,26 @@ def _analizar_errores_aeo(cm: np.ndarray, clases: list[str]) -> dict[str, int]:
 
 def entrenar_modelo(
     nombre_modelo: str,
-    epocas: int = config.EPOCAS,
-    batch_size: int = config.BATCH_SIZE,
-    learning_rate: float = config.LEARNING_RATE,
-    data_augmentation: bool = config.USAR_DATA_AUGMENTATION,
-    semilla: int = config.SEMILLA_ALEATORIA,
+    epocas: int = cfg.EPOCAS,
+    batch_size: int = cfg.BATCH_SIZE,
+    learning_rate: float = cfg.LEARNING_RATE,
+    data_augmentation: bool = cfg.USAR_DATA_AUGMENTATION,
+    semilla: int = cfg.SEMILLA_ALEATORIA,
 ) -> dict:
     """Entrena, evalúa en Test y guarda todos los artefactos de un modelo."""
     keras.utils.set_random_seed(semilla)
 
-    carpeta_modelos = RAIZ_PROYECTO / config.CARPETA_MODELOS
-    carpeta_resultados = RAIZ_PROYECTO / config.CARPETA_RESULTADOS
+    carpeta_modelos = RAIZ_PROYECTO / cfg.CARPETA_MODELOS
+    carpeta_resultados = RAIZ_PROYECTO / cfg.CARPETA_RESULTADOS / nombre_modelo
     carpeta_modelos.mkdir(parents=True, exist_ok=True)
     carpeta_resultados.mkdir(parents=True, exist_ok=True)
 
     ruta_modelo = carpeta_modelos / f"{nombre_modelo}.keras"
-    ruta_historial = carpeta_resultados / f"{nombre_modelo}_historial.csv"
-    ruta_metricas = carpeta_resultados / f"{nombre_modelo}_metricas.json"
-    ruta_cm_csv = carpeta_resultados / f"{nombre_modelo}_matriz_confusion.csv"
-    ruta_cm_png = carpeta_resultados / f"{nombre_modelo}_matriz_confusion.png"
-    ruta_curvas_png = carpeta_resultados / f"{nombre_modelo}_curvas.png"
+    ruta_historial = carpeta_resultados / "historial.csv"
+    ruta_metricas = carpeta_resultados / "metricas.json"
+    ruta_cm_csv = carpeta_resultados / "matriz_confusion.csv"
+    ruta_cm_png = carpeta_resultados / "matriz_confusion.png"
+    ruta_curvas_png = carpeta_resultados / "curvas.png"
 
     print("\n" + "=" * 72)
     print(f"ENTRENANDO MODELO: {nombre_modelo.upper()}")
@@ -161,9 +161,9 @@ def entrenar_modelo(
 
     modelo = construir_modelo(
         nombre=nombre_modelo,
-        input_shape=(*config.TAMANO_IMAGEN, 3),
+        input_shape=(*cfg.TAMANO_IMAGEN, 3),
         num_clases=info["num_clases"],
-        entrenar_base=False,
+        entrenar_base=cfg.TL_ENTRENAR_BASE,
     )
     modelo = compilar_modelo(modelo, learning_rate=learning_rate)
     params = contar_parametros(modelo)
@@ -176,28 +176,28 @@ def entrenar_modelo(
 
     callbacks = [
         keras.callbacks.EarlyStopping(
-            monitor="val_loss",
-            patience=config.PATIENCE_EARLY_STOPPING,
+            monitor=cfg.METRICA_MONITORIZADA,
+            patience=cfg.PATIENCE_EARLY_STOPPING,
             restore_best_weights=True,
             verbose=1,
         ),
         keras.callbacks.ModelCheckpoint(
             filepath=str(ruta_modelo),
-            monitor="val_loss",
+            monitor=cfg.METRICA_MONITORIZADA,
             save_best_only=True,
             verbose=1,
         ),
         keras.callbacks.ReduceLROnPlateau(
-            monitor="val_loss",
-            factor=config.FACTOR_REDUCE_LR,
-            patience=config.PATIENCE_REDUCE_LR,
-            min_lr=config.MIN_LEARNING_RATE,
+            monitor=cfg.METRICA_MONITORIZADA,
+            factor=cfg.FACTOR_REDUCE_LR,
+            patience=cfg.PATIENCE_REDUCE_LR,
+            min_lr=cfg.MIN_LEARNING_RATE,
             verbose=1,
         ),
     ]
 
     pesos_clase = None
-    if config.USAR_CLASS_WEIGHT:
+    if cfg.USAR_CLASS_WEIGHT:
         clases_unicas = np.arange(info["num_clases"], dtype=np.int32)
         pesos = compute_class_weight(
             class_weight="balanced",
@@ -258,12 +258,38 @@ def entrenar_modelo(
             "mejor_epoca_val_loss": mejor_epoca,
             "batch_size": batch_size,
             "learning_rate_inicial": learning_rate,
-            "tamano_imagen": list(config.TAMANO_IMAGEN),
+            "tamano_imagen": list(cfg.TAMANO_IMAGEN),
             "data_augmentation": data_augmentation,
-            "class_weight_balanced": config.USAR_CLASS_WEIGHT,
+            "class_weight_balanced": cfg.USAR_CLASS_WEIGHT,
             "semilla": semilla,
-            "patience_early_stopping": config.PATIENCE_EARLY_STOPPING,
-            "patience_reduce_lr": config.PATIENCE_REDUCE_LR,
+            "patience_early_stopping": cfg.PATIENCE_EARLY_STOPPING,
+            "patience_reduce_lr": cfg.PATIENCE_REDUCE_LR,
+            "factor_reduce_lr": cfg.FACTOR_REDUCE_LR,
+            "min_learning_rate": cfg.MIN_LEARNING_RATE,
+            "metrica_monitorizada": cfg.METRICA_MONITORIZADA,
+            "augmentation": {
+                "rotacion": cfg.AUG_ROTACION,
+                "zoom": cfg.AUG_ZOOM,
+                "traslacion": cfg.AUG_TRASLACION,
+                "brillo": cfg.AUG_BRILLO,
+                "contraste": cfg.AUG_CONTRASTE,
+            },
+            "arquitectura": (
+                {
+                    "bloques": [list(b) for b in cfg.CNN_BLOQUES],
+                    "tamano_kernel": cfg.CNN_TAMANO_KERNEL,
+                    "tamano_pool": cfg.CNN_TAMANO_POOL,
+                    "regularizacion_l2": cfg.CNN_REGULARIZACION_L2,
+                    "unidades_densa": cfg.CNN_UNIDADES_DENSA,
+                    "dropout_densa": cfg.CNN_DROPOUT_DENSA,
+                }
+                if nombre_modelo == "cnn_propia"
+                else {
+                    "pesos": cfg.TL_PESOS,
+                    "entrenar_base": cfg.TL_ENTRENAR_BASE,
+                    "dropout_cabecera": cfg.TL_DROPOUT_CABECERA,
+                }
+            ),
         },
         "dataset": {
             "num_train": info["num_train"],
@@ -321,20 +347,20 @@ def parsear_argumentos() -> argparse.Namespace:
     parser.add_argument(
         "--epocas",
         type=int,
-        default=config.EPOCAS,
-        help=f"Número máximo de épocas (por defecto: {config.EPOCAS}).",
+        default=cfg.EPOCAS,
+        help=f"Número máximo de épocas (por defecto: {cfg.EPOCAS}).",
     )
     parser.add_argument(
         "--batch-size",
         type=int,
-        default=config.BATCH_SIZE,
-        help=f"Tamaño de batch (por defecto: {config.BATCH_SIZE}).",
+        default=cfg.BATCH_SIZE,
+        help=f"Tamaño de batch (por defecto: {cfg.BATCH_SIZE}).",
     )
     parser.add_argument(
         "--lr",
         type=float,
-        default=config.LEARNING_RATE,
-        help=f"Learning rate inicial de Adam (por defecto: {config.LEARNING_RATE}).",
+        default=cfg.LEARNING_RATE,
+        help=f"Learning rate inicial de Adam (por defecto: {cfg.LEARNING_RATE}).",
     )
     parser.add_argument(
         "--sin-augmentation",

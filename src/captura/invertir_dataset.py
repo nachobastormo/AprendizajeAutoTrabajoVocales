@@ -5,12 +5,12 @@ from datetime import datetime
 import cv2
 
 # Asegurar que la raíz del proyecto esté en sys.path y como directorio de trabajo
-RAIZ_PROYECTO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RAIZ_PROYECTO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if RAIZ_PROYECTO not in sys.path:
     sys.path.insert(0, RAIZ_PROYECTO)
 os.chdir(RAIZ_PROYECTO)
 
-import config
+from config import captura as cfg
 
 SUFIJO_FLIP = "_flip"
 
@@ -18,10 +18,10 @@ SUFIJO_FLIP = "_flip"
 def cargar_csv_existente():
     """Carga las filas actuales de metadata/etiquetas.csv para evitar duplicados."""
     filas_por_nombre = {}
-    if not os.path.exists(config.ARCHIVO_CSV):
+    if not os.path.exists(cfg.ARCHIVO_CSV):
         return filas_por_nombre
 
-    with open(config.ARCHIVO_CSV, mode="r", encoding="utf-8") as f:
+    with open(cfg.ARCHIVO_CSV, mode="r", encoding="utf-8") as f:
         lector = csv.reader(f)
         next(lector, None)  # Saltar cabecera
         for fila in lector:
@@ -43,8 +43,8 @@ def invertir_dataset():
     de cada imagen original en dataset/A, E, I, O, U y la registra en metadata/etiquetas.csv.
     Es seguro ejecutarlo varias veces: ignora imágenes que ya tienen su versión '_flip'.
     """
-    os.makedirs(os.path.dirname(config.ARCHIVO_CSV), exist_ok=True)
-    csv_existe = os.path.exists(config.ARCHIVO_CSV)
+    os.makedirs(os.path.dirname(cfg.ARCHIVO_CSV), exist_ok=True)
+    csv_existe = os.path.exists(cfg.ARCHIVO_CSV)
     filas_existentes = cargar_csv_existente()
     nuevas_filas_csv = []
 
@@ -53,8 +53,8 @@ def invertir_dataset():
 
     print("=== Iniciando inversión horizontal del dataset (simulación mano contraria) ===")
 
-    for vocal in config.VOCALES_VALIDAS:
-        carpeta = os.path.join(config.CARPETA_DATASET, vocal)
+    for vocal in cfg.VOCALES_VALIDAS:
+        carpeta = os.path.join(cfg.CARPETA_DATASET, vocal)
         if not os.path.exists(carpeta):
             continue
 
@@ -111,7 +111,7 @@ def invertir_dataset():
     # Escribir las nuevas filas en metadata/etiquetas.csv
     if nuevas_filas_csv:
         modo = "a" if csv_existe else "w"
-        with open(config.ARCHIVO_CSV, mode=modo, newline="", encoding="utf-8") as f:
+        with open(cfg.ARCHIVO_CSV, mode=modo, newline="", encoding="utf-8") as f:
             escritor = csv.writer(f)
             if not csv_existe:
                 escritor.writerow(["nombre_imagen", "etiqueta", "usuario", "fecha_hora", "sesion"])
@@ -120,7 +120,7 @@ def invertir_dataset():
     print("=== Proceso finalizado ===")
     print(f"Total imágenes invertidas creadas: {total_creadas}")
     print(f"Total imágenes omitidas (ya existían): {total_omitidas}")
-    print(f"Filas añadidas a {config.ARCHIVO_CSV}: {len(nuevas_filas_csv)}")
+    print(f"Filas añadidas a {cfg.ARCHIVO_CSV}: {len(nuevas_filas_csv)}")
 
 
 if __name__ == "__main__":

@@ -26,14 +26,14 @@ import pandas as pd
 import tensorflow as tf
 from sklearn.model_selection import train_test_split
 
-# Permitir ejecutar el script directamente (`python src/data_pipeline.py`)
-RAIZ_PROYECTO = Path(__file__).resolve().parent.parent
+# Permitir ejecutar el script directamente (`python src/entrenamiento/data_pipeline.py`)
+RAIZ_PROYECTO = Path(__file__).resolve().parents[2]
 if str(RAIZ_PROYECTO) not in sys.path:
     sys.path.insert(0, str(RAIZ_PROYECTO))
 
-import config  # noqa: E402
+from config import entrenamiento as cfg  # noqa: E402
 
-CLASE_A_ID = {vocal: idx for idx, vocal in enumerate(config.VOCALES_VALIDAS)}
+CLASE_A_ID = {vocal: idx for idx, vocal in enumerate(cfg.VOCALES_VALIDAS)}
 ID_A_CLASE = {idx: vocal for vocal, idx in CLASE_A_ID.items()}
 
 MODELOS_SOPORTADOS = ("cnn_propia", "mobilenetv2", "resnet50")
@@ -45,13 +45,13 @@ def _nombre_imagen_base(nombre_archivo: str) -> str:
 
 
 def generar_splits(
-    archivo_csv: str | Path = config.ARCHIVO_CSV,
-    archivo_salida: str | Path = config.ARCHIVO_SPLITS,
-    carpeta_dataset: str | Path = config.CARPETA_DATASET,
-    prop_train: float = config.PROPORCION_TRAIN,
-    prop_val: float = config.PROPORCION_VAL,
-    prop_test: float = config.PROPORCION_TEST,
-    semilla: int = config.SEMILLA_ALEATORIA,
+    archivo_csv: str | Path = cfg.ARCHIVO_CSV,
+    archivo_salida: str | Path = cfg.ARCHIVO_SPLITS,
+    carpeta_dataset: str | Path = cfg.CARPETA_DATASET,
+    prop_train: float = cfg.PROPORCION_TRAIN,
+    prop_val: float = cfg.PROPORCION_VAL,
+    prop_test: float = cfg.PROPORCION_TEST,
+    semilla: int = cfg.SEMILLA_ALEATORIA,
     forzar: bool = False,
 ) -> pd.DataFrame:
     """Genera y guarda `metadata/splits.csv` con división estratificada sin fuga de datos.
@@ -77,7 +77,7 @@ def generar_splits(
     df = pd.read_csv(ruta_csv)
 
     # Validar etiquetas esperadas y existencia en disco
-    etiquetas_invalidas = set(df["etiqueta"].unique()) - set(config.VOCALES_VALIDAS)
+    etiquetas_invalidas = set(df["etiqueta"].unique()) - set(cfg.VOCALES_VALIDAS)
     if etiquetas_invalidas:
         raise ValueError(f"Etiquetas desconocidas en CSV: {etiquetas_invalidas}")
 
@@ -165,7 +165,7 @@ def generar_splits(
     return df_salida
 
 
-def obtener_capa_augmentation(semilla: int = config.SEMILLA_ALEATORIA) -> keras.Sequential:
+def obtener_capa_augmentation(semilla: int = cfg.SEMILLA_ALEATORIA) -> keras.Sequential:
     """Crea una capa de Data Augmentation orientada a robustez en webcam en directo.
 
     Se aplica sobre imágenes en rango [0, 255] antes del `preprocess_input` específico
@@ -177,13 +177,18 @@ def obtener_capa_augmentation(semilla: int = config.SEMILLA_ALEATORIA) -> keras.
     """
     return keras.Sequential(
         [
-            keras.layers.RandomRotation(factor=0.08, fill_mode="nearest", seed=semilla),
-            keras.layers.RandomZoom(height_factor=(-0.10, 0.10), fill_mode="nearest", seed=semilla),
-            keras.layers.RandomTranslation(
-                height_factor=0.06, width_factor=0.06, fill_mode="nearest", seed=semilla
+            keras.layers.RandomRotation(factor=cfg.AUG_ROTACION, fill_mode="nearest", seed=semilla),
+            keras.layers.RandomZoom(
+                height_factor=(-cfg.AUG_ZOOM, cfg.AUG_ZOOM), fill_mode="nearest", seed=semilla
             ),
-            keras.layers.RandomBrightness(factor=0.20, value_range=(0, 255), seed=semilla),
-            keras.layers.RandomContrast(factor=0.20, seed=semilla),
+            keras.layers.RandomTranslation(
+                height_factor=cfg.AUG_TRASLACION,
+                width_factor=cfg.AUG_TRASLACION,
+                fill_mode="nearest",
+                seed=semilla,
+            ),
+            keras.layers.RandomBrightness(factor=cfg.AUG_BRILLO, value_range=(0, 255), seed=semilla),
+            keras.layers.RandomContrast(factor=cfg.AUG_CONTRASTE, seed=semilla),
         ],
         name="data_augmentation",
     )
@@ -247,11 +252,11 @@ def _crear_tf_dataset(
 
 def cargar_datasets(
     modelo: str = "cnn_propia",
-    batch_size: int = config.BATCH_SIZE,
-    tamano_imagen: tuple[int, int] = config.TAMANO_IMAGEN,
+    batch_size: int = cfg.BATCH_SIZE,
+    tamano_imagen: tuple[int, int] = cfg.TAMANO_IMAGEN,
     data_augmentation: bool = False,
-    archivo_splits: str | Path = config.ARCHIVO_SPLITS,
-    semilla: int = config.SEMILLA_ALEATORIA,
+    archivo_splits: str | Path = cfg.ARCHIVO_SPLITS,
+    semilla: int = cfg.SEMILLA_ALEATORIA,
 ) -> tuple[tf.data.Dataset, tf.data.Dataset, tf.data.Dataset, dict]:
     """Carga `(train_ds, val_ds, test_ds, info)` listos para `model.fit()` en Keras.
 
@@ -300,8 +305,8 @@ def cargar_datasets(
 
     info = {
         "modelo": modelo,
-        "clases": list(config.VOCALES_VALIDAS),
-        "num_clases": len(config.VOCALES_VALIDAS),
+        "clases": list(cfg.VOCALES_VALIDAS),
+        "num_clases": len(cfg.VOCALES_VALIDAS),
         "clase_a_id": dict(CLASE_A_ID),
         "id_a_clase": dict(ID_A_CLASE),
         "num_train": len(df_train),

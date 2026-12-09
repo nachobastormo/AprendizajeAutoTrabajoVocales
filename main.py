@@ -5,10 +5,10 @@ import cv2
 # Asegurar que el directorio de trabajo sea siempre la carpeta del proyecto
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-import config
-from src.hand_detector import DetectorManos
-from src.capture_manager import GestorCaptura
-from src.video_manager import GestorVideo
+from config import captura as cfg
+from src.captura.hand_detector import DetectorManos
+from src.captura.capture_manager import GestorCaptura
+from src.captura.video_manager import GestorVideo
 
 
 def dibujar_interfaz(fotograma_vista, mano_detectada, gestor_captura, imagen_roi=None):
@@ -46,7 +46,7 @@ def dibujar_interfaz(fotograma_vista, mano_detectada, gestor_captura, imagen_roi
     # 3. Vocal seleccionada y contador
     cv2.putText(
         fotograma_vista,
-        f"Vocal: {vocal_texto}  |  Capturas: {capturadas}/{config.MAX_IMAGENES_POR_VOCAL}",
+        f"Vocal: {vocal_texto}  |  Capturas: {capturadas}/{cfg.MAX_IMAGENES_POR_VOCAL}",
         (15, 98),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.6,
@@ -83,12 +83,12 @@ def dibujar_interfaz(fotograma_vista, mano_detectada, gestor_captura, imagen_roi
 
 
 def main():
-    id_sesion = f"{config.USUARIO.strip().lower()}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    id_sesion = f"{cfg.USUARIO.strip().lower()}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     print(f"=== Iniciando sistema de captura LSE (Sesión: {id_sesion}) ===")
 
-    camara = cv2.VideoCapture(config.INDICE_CAMARA)
-    camara.set(cv2.CAP_PROP_FRAME_WIDTH, config.ANCHO_CAMARA)
-    camara.set(cv2.CAP_PROP_FRAME_HEIGHT, config.ALTO_CAMARA)
+    camara = cv2.VideoCapture(cfg.INDICE_CAMARA)
+    camara.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.ANCHO_CAMARA)
+    camara.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.ALTO_CAMARA)
 
     if not camara.isOpened():
         print("[ERROR] No se pudo abrir la webcam.")
@@ -120,7 +120,7 @@ def main():
             mano_detectada, puntos_mano, mano_landmarks, caja_roi = detector.detectar(fotograma_limpio)
 
             # Extraer el recorte cuadrado (224x224) de la mano
-            imagen_roi = detector.extraer_roi(fotograma_limpio, caja_roi) if config.USAR_ROI else fotograma_limpio
+            imagen_roi = detector.extraer_roi(fotograma_limpio, caja_roi) if cfg.USAR_ROI else fotograma_limpio
 
             # Intentar guardar la imagen (el ROI limpio de la mano)
             gestor_captura.intentar_guardar(imagen_roi, mano_detectada, puntos_mano, detector)
@@ -134,7 +134,7 @@ def main():
             tecla = cv2.waitKey(1) & 0xFF
             if tecla != 255:
                 caracter = chr(tecla).upper()
-                if caracter in config.VOCALES_VALIDAS:
+                if caracter in cfg.VOCALES_VALIDAS:
                     gestor_captura.seleccionar_vocal(caracter)
                 elif caracter == "S":
                     gestor_captura.detener_captura()
