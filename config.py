@@ -26,9 +26,9 @@ UMBRAL_MOVIMIENTO_MANO = 0.012    # Diferencia mínima en los puntos para no gua
 
 # 6. Vocales permitidas y rutas relativas
 VOCALES_VALIDAS = ["A", "E", "I", "O", "U"]
-CARPETA_DATASET = "dataset"
+CARPETA_DATASET = "dataset2"
 CARPETA_VIDEOS = "videos"
-ARCHIVO_CSV = "metadata/etiquetas.csv"
+ARCHIVO_CSV = "metadata/etiquetas_v2.csv"
 
 # 7. Parámetros del pipeline de entrenamiento y división del dataset
 ARCHIVO_SPLITS = "metadata/splits.csv"
