@@ -11,6 +11,9 @@ Características:
     `2` -> MobileNetV2
     `3` -> ResNet50
     `M` -> Alternar entre ROI automático MediaPipe (por defecto) y ROI fijo
+    `G` -> Empezar o parar el registro para diagnóstico (src/diagnostico/)
+    `A`, `E`, `I`, `O`, `U` -> Marcar la vocal real durante el registro
+    `L` -> Cambiar la condición de luz marcada en el registro
     `Q` / `Esc` -> Salir
 
 Por defecto carga la última versión de cada modelo (`modelos/<modelo>_v<N>.keras`)
@@ -45,10 +48,16 @@ import tensorflow as tf  # noqa: E402
 from config import captura as cfg_captura  # noqa: E402
 from config import entrenamiento as cfg  # noqa: E402
 from src import versiones  # noqa: E402
+from src.preparacion.gris_clahe import gris_clahe  # noqa: E402
+from src.preparacion.mascara_mano import puntos_en_recorte, quitar_fondo  # noqa: E402
+from src.diagnostico.registro_webcam import RegistroWebcam  # noqa: E402
 from src.entrenamiento.data_pipeline import obtener_preprocesador  # noqa: E402
 
 CLASES = list(cfg.VOCALES_VALIDAS)
 VENTANA_SUAVIZADO = 5
+# Con 0.8, en el Test y las sesiones de nacho la v5 sigue mostrando el 95% de los aciertos y
+# oculta más de la mitad de los fallos (resultados/evaluacion/sesiones/umbral.csv).
+UMBRAL_CONFIANZA = 0.8
 NOMBRE_VENTANA = "Demo LSE - Reconocimiento de Vocales (Keras)"
 
 INFO_MODELOS = {
@@ -75,6 +84,7 @@ def detectar_modelos_disponibles(elegidas: dict[str, list[int]]) -> dict[str, Pa
             raise SystemExit(f"La demo solo puede cargar una versión de {meta['clave']} a la vez.")
         version = lista[0]
         meta["nombre"] = f"{meta['nombre']} (iter. {version})"
+        meta["version"] = version
         disponibles[tecla] = versiones.ruta_modelo(meta["clave"], version)
     if not disponibles:
         raise FileNotFoundError(
@@ -91,25 +101,28 @@ def cargar_modelo_unico(tecla: str, ruta: Path) -> dict:
     t0 = time.perf_counter()
 
     modelo = keras.models.load_model(ruta, compile=False)
+    datos = versiones.configuracion_datos(meta["clave"], meta["version"])
     preprocesar = obtener_preprocesador(meta["clave"])
 
-    alto, ancho = cfg.TAMANO_IMAGEN
+    lado = int(modelo.input_shape[1])
 
-    @tf.function(input_signature=[tf.TensorSpec(shape=[1, alto, ancho, 3], dtype=tf.float32)])
+    @tf.function(input_signature=[tf.TensorSpec(shape=[1, lado, lado, 3], dtype=tf.float32)])
     def inferir_rapido(lote_rgb: tf.Tensor) -> tf.Tensor:
         return modelo(preprocesar(lote_rgb), training=False)
 
     # Warmup para compilar el grafo antes del primer frame real
-    dummy = tf.zeros((1, alto, ancho, 3), dtype=tf.float32)
+    dummy = tf.zeros((1, lado, lado, 3), dtype=tf.float32)
     _ = inferir_rapido(dummy).numpy()
 
     dt_carga = time.perf_counter() - t0
-    print(f"  -> [{tecla}] {meta['nombre']} listo en {dt_carga:.2f} s.")
+    print(f"  -> [{tecla}] {meta['nombre']} listo en {dt_carga:.2f} s ({lado}x{lado}).")
 
     return {
         **meta,
         "modelo": modelo,
         "inferir": inferir_rapido,
+        "lado": lado,
+        "imagen": datos["imagen"],
     }
 
 
@@ -189,6 +202,12 @@ class MotorInferenciaAsincrono:
                 self._roi_pendiente = recorte_bgr
                 self._evento_trabajo.set()
 
+    def imagen_activa(self) -> str | None:
+        """`imagen` con la que se entrenó el modelo activo (`original`, `sin_fondo` o `gris_clahe`)."""
+        with self._lock:
+            entrada = self.modelos_cargados.get(self.tecla_activa)
+            return entrada["imagen"] if entrada else None
+
     def limpiar_historial(self) -> None:
         with self._lock:
             self.historial_probs.clear()
@@ -251,6 +270,9 @@ class MotorInferenciaAsincrono:
             if recorte_bgr is None or entrada_modelo is None:
                 continue
 
+            lado = entrada_modelo["lado"]
+            if recorte_bgr.shape[0] != lado:
+                recorte_bgr = cv2.resize(recorte_bgr, (lado, lado), interpolation=cv2.INTER_LINEAR)
             recorte_rgb = cv2.cvtColor(recorte_bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
             lote = np.expand_dims(recorte_rgb, axis=0)
 
@@ -267,6 +289,67 @@ class MotorInferenciaAsincrono:
         self._detener = True
         self._evento_trabajo.set()
         self._hilo.join(timeout=1.5)
+
+
+VERDE = (80, 235, 120)
+NARANJA = (0, 210, 255)
+GRIS_LINEA = (70, 75, 85)
+
+
+def _texto(frame: np.ndarray, texto: str, pos: tuple[int, int], escala: float, color, grosor: int = 1) -> None:
+    cv2.putText(frame, texto, pos, cv2.FONT_HERSHEY_SIMPLEX, escala, color, grosor)
+
+
+def _dibujar_selector(frame, y, tecla_activa, cargando_tecla, modelos_disponibles, modelos_en_ram) -> int:
+    """Lista de modelos con su estado (activo, cargando, en RAM, sin cargar o no disponible)."""
+    for tecla, meta in INFO_MODELOS.items():
+        activo = tecla == tecla_activa and cargando_tecla is None
+        cargando = tecla == cargando_tecla
+        en_ram = tecla in modelos_en_ram
+        if cargando:
+            color, prefijo, sufijo = NARANJA, "*", " (cargando...)"
+        elif activo:
+            color, prefijo, sufijo = VERDE, ">", ""
+        elif tecla in modelos_disponibles:
+            color = (195, 200, 205) if en_ram else (145, 150, 155)
+            prefijo, sufijo = " ", "" if en_ram else " (click tecla)"
+        else:
+            color, prefijo, sufijo = (85, 85, 85), "x", ""
+        _texto(frame, f"{prefijo}[{tecla}] {meta['nombre']}{sufijo}", (12, y), 0.48, color, 2 if (activo or cargando) else 1)
+        y += 22
+    return y
+
+
+def _dibujar_prediccion(frame, y, cargando_tecla, probs) -> None:
+    """Vocal predicha y su confianza; "?" en naranja por debajo de `UMBRAL_CONFIANZA`."""
+    if cargando_tecla is not None:
+        _texto(frame, f"Cargando {INFO_MODELOS[cargando_tecla]['nombre']}...", (14, y), 0.52, NARANJA, 2)
+    elif probs is not None:
+        idx = int(np.argmax(probs))
+        seguro = probs[idx] >= UMBRAL_CONFIANZA
+        color = VERDE if seguro else NARANJA
+        _texto(frame, "Prediccion:", (14, y), 0.52, (200, 200, 200))
+        _texto(frame, CLASES[idx] if seguro else "?", (118, y + 12), 1.65, color, 3)
+        _texto(frame, f"{probs[idx] * 100:5.1f}%", (178, y + 6), 0.68, color, 2)
+    else:
+        _texto(frame, "Sin mano detectada", (14, y), 0.55, (0, 200, 255), 2)
+
+
+def _dibujar_barras(frame, y, panel_ancho, probs) -> None:
+    """Una barra de probabilidad por vocal; la ganadora en verde."""
+    ancho_max = panel_ancho - 108
+    ganador = int(np.argmax(probs)) if probs is not None else -1
+    for idx, vocal in enumerate(CLASES):
+        prob = float(probs[idx]) if probs is not None else 0.0
+        y_fila = y + idx * 30
+        es_ganador = idx == ganador
+        _texto(frame, vocal, (14, y_fila + 14), 0.58, (255, 255, 255) if es_ganador else (190, 190, 190),
+               2 if es_ganador else 1)
+        cv2.rectangle(frame, (40, y_fila), (40 + ancho_max, y_fila + 16), (55, 58, 65), -1)
+        relleno = int(ancho_max * np.clip(prob, 0.0, 1.0))
+        if relleno > 0:
+            cv2.rectangle(frame, (40, y_fila), (40 + relleno, y_fila + 16), VERDE if es_ganador else (210, 150, 60), -1)
+        _texto(frame, f"{prob * 100:4.1f}%", (48 + ancho_max, y_fila + 13), 0.46, (230, 230, 230))
 
 
 def dibujar_hud(
@@ -286,202 +369,41 @@ def dibujar_hud(
     alto, ancho = frame.shape[:2]
     panel_ancho = min(330, ancho // 2)  # cabe "[1] CNN Propia (iter. N) (cargando...)"
 
-    # Panel lateral semitransparente
     overlay = frame.copy()
     cv2.rectangle(overlay, (0, 0), (panel_ancho, alto), (22, 24, 28), -1)
     cv2.rectangle(overlay, (panel_ancho, alto - 34), (ancho, alto), (22, 24, 28), -1)
     cv2.addWeighted(overlay, 0.78, frame, 0.22, 0, frame)
 
-    # Título y selector de modelos
-    cv2.putText(
-        frame, "DEMO LSE - VOCALES", (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 255, 255), 2
-    )
-    y_cursor = 54
-    for tecla in ("1", "2", "3"):
-        meta = INFO_MODELOS[tecla]
-        disponible = tecla in modelos_disponibles
-        en_ram = tecla in modelos_en_ram
-        activo = tecla == tecla_activa and cargando_tecla is None
-        cargando = tecla == cargando_tecla
+    _texto(frame, "DEMO LSE - VOCALES", (14, 28), 0.62, (255, 255, 255), 2)
+    y = _dibujar_selector(frame, 54, tecla_activa, cargando_tecla, modelos_disponibles, modelos_en_ram)
+    cv2.line(frame, (12, y + 2), (panel_ancho - 12, y + 2), GRIS_LINEA, 1)
+    y += 28
+    _dibujar_prediccion(frame, y, cargando_tecla, probs_suavizadas)
+    _dibujar_barras(frame, y + 34, panel_ancho, probs_suavizadas)
 
-        if cargando:
-            color = (0, 210, 255)
-            prefijo = "*"
-            sufijo = " (cargando...)"
-        elif activo:
-            color = (80, 235, 120)
-            prefijo = ">"
-            sufijo = ""
-        elif disponible:
-            color = (195, 200, 205) if en_ram else (145, 150, 155)
-            prefijo = " "
-            sufijo = "" if en_ram else " (click tecla)"
-        else:
-            color = (85, 85, 85)
-            prefijo = "x"
-            sufijo = ""
+    y_perf = y + 34 + len(CLASES) * 30 + 18
+    cv2.line(frame, (12, y_perf - 10), (panel_ancho - 12, y_perf - 10), GRIS_LINEA, 1)
+    _texto(frame, f"Inferencia: {latencia_ms:5.1f} ms", (14, y_perf + 10), 0.55, (255, 230, 110), 2)
+    _texto(frame, f"FPS camara: {fps:4.1f} | Suavizado: {VENTANA_SUAVIZADO}f", (14, y_perf + 34), 0.46, (200, 220, 255))
+    modo = "ROI: MediaPipe Auto (igual dataset)" if modo_mediapipe else "ROI: Recuadro Fijo"
+    _texto(frame, modo, (14, y_perf + 56), 0.43, (170, 180, 190))
 
-        cv2.putText(
-            frame,
-            f"{prefijo}[{tecla}] {meta['nombre']}{sufijo}",
-            (12, y_cursor),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.48,
-            color,
-            2 if (activo or cargando) else 1,
-        )
-        y_cursor += 22
-
-    # Predicción principal
-    cv2.line(frame, (12, y_cursor + 2), (panel_ancho - 12, y_cursor + 2), (70, 75, 85), 1)
-    y_cursor += 28
-
-    if cargando_tecla is not None:
-        cv2.putText(
-            frame,
-            f"Cargando {INFO_MODELOS[cargando_tecla]['nombre']}...",
-            (14, y_cursor),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.52,
-            (0, 210, 255),
-            2,
-        )
-    elif probs_suavizadas is not None:
-        idx_max = int(np.argmax(probs_suavizadas))
-        vocal_pred = CLASES[idx_max]
-        confianza = float(probs_suavizadas[idx_max]) * 100.0
-        color_pred = (80, 235, 120) if confianza >= 75.0 else (0, 210, 255)
-
-        cv2.putText(
-            frame, "Prediccion:", (14, y_cursor), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (200, 200, 200), 1
-        )
-        cv2.putText(
-            frame,
-            vocal_pred,
-            (118, y_cursor + 12),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1.65,
-            color_pred,
-            3,
-        )
-        cv2.putText(
-            frame,
-            f"{confianza:5.1f}%",
-            (178, y_cursor + 6),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.68,
-            color_pred,
-            2,
-        )
-    else:
-        cv2.putText(
-            frame, "Sin mano detectada", (14, y_cursor), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 200, 255), 2
-        )
-
-    # Barras de probabilidad para A, E, I, O, U
-    y_barras = y_cursor + 34
-    ancho_barra_max = panel_ancho - 108
-    idx_ganador = int(np.argmax(probs_suavizadas)) if probs_suavizadas is not None else -1
-
-    for idx, vocal in enumerate(CLASES):
-        prob = float(probs_suavizadas[idx]) if probs_suavizadas is not None else 0.0
-        y_fila = y_barras + idx * 30
-        es_ganador = idx == idx_ganador
-        color_barra = (80, 235, 120) if es_ganador else (210, 150, 60)
-
-        cv2.putText(
-            frame,
-            vocal,
-            (14, y_fila + 14),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.58,
-            (255, 255, 255) if es_ganador else (190, 190, 190),
-            2 if es_ganador else 1,
-        )
-        x_ini = 40
-        cv2.rectangle(frame, (x_ini, y_fila), (x_ini + ancho_barra_max, y_fila + 16), (55, 58, 65), -1)
-        ancho_relleno = int(ancho_barra_max * np.clip(prob, 0.0, 1.0))
-        if ancho_relleno > 0:
-            cv2.rectangle(
-                frame, (x_ini, y_fila), (x_ini + ancho_relleno, y_fila + 16), color_barra, -1
-            )
-        cv2.putText(
-            frame,
-            f"{prob * 100:4.1f}%",
-            (x_ini + ancho_barra_max + 8, y_fila + 13),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.46,
-            (230, 230, 230),
-            1,
-        )
-
-    # Rendimiento en vivo (ms y FPS)
-    y_perf = y_barras + len(CLASES) * 30 + 18
-    cv2.line(frame, (12, y_perf - 10), (panel_ancho - 12, y_perf - 10), (70, 75, 85), 1)
-    cv2.putText(
-        frame,
-        f"Inferencia: {latencia_ms:5.1f} ms",
-        (14, y_perf + 10),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.55,
-        (255, 230, 110),
-        2,
-    )
-    cv2.putText(
-        frame,
-        f"FPS camara: {fps:4.1f} | Suavizado: {VENTANA_SUAVIZADO}f",
-        (14, y_perf + 34),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.46,
-        (200, 220, 255),
-        1,
-    )
-    modo_txt = "ROI: MediaPipe Auto (igual dataset)" if modo_mediapipe else "ROI: Recuadro Fijo"
-    cv2.putText(
-        frame,
-        modo_txt,
-        (14, y_perf + 56),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.43,
-        (170, 180, 190),
-        1,
-    )
-
-    # Recuadro ROI en el frame principal
     if caja_roi is not None:
         x1, y1, x2, y2 = caja_roi
-        cv2.rectangle(frame, (x1, y1), (x2, y2), (80, 235, 120), 2)
-        etiqueta_roi = "ROI Mano (MediaPipe)" if modo_mediapipe else "Coloca la mano aqui (ROI Fijo)"
-        cv2.putText(
-            frame,
-            etiqueta_roi,
-            (x1, max(22, y1 - 10)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.52,
-            (80, 235, 120),
-            2,
-        )
+        cv2.rectangle(frame, (x1, y1), (x2, y2), VERDE, 2)
+        etiqueta = "ROI Mano (MediaPipe)" if modo_mediapipe else "Coloca la mano aqui (ROI Fijo)"
+        _texto(frame, etiqueta, (x1, max(22, y1 - 10)), 0.52, VERDE, 2)
 
-    # Miniatura del recorte 224x224 que entra a la red (esquina inferior derecha del panel)
+    # Miniatura del recorte que entra a la red, en la esquina inferior del panel
     if miniatura_roi is not None and alto >= 440:
-        tam_mini = 86
-        mini = cv2.resize(miniatura_roi, (tam_mini, tam_mini))
-        x_m = panel_ancho - tam_mini - 12
-        y_m = alto - tam_mini - 10
+        lado = 86
+        x_m, y_m = panel_ancho - lado - 12, alto - lado - 10
         if y_m > y_perf + 62:
-            frame[y_m : y_m + tam_mini, x_m : x_m + tam_mini] = mini
-            cv2.rectangle(frame, (x_m, y_m), (x_m + tam_mini, y_m + tam_mini), (180, 180, 180), 1)
+            frame[y_m : y_m + lado, x_m : x_m + lado] = cv2.resize(miniatura_roi, (lado, lado))
+            cv2.rectangle(frame, (x_m, y_m), (x_m + lado, y_m + lado), (180, 180, 180), 1)
 
-    # Barra inferior de controles
-    cv2.putText(
-        frame,
-        "[1] CNN Propia  [2] MobileNetV2  [3] ResNet50  [M] ROI Auto/Fijo  [Q] Salir",
-        (panel_ancho + 12, alto - 12),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.43,
-        (220, 220, 220),
-        1,
-    )
+    _texto(frame, "[1] CNN Propia  [2] MobileNetV2  [3] ResNet50  [M] ROI Auto/Fijo  [Q] Salir",
+           (panel_ancho + 12, alto - 12), 0.43, (220, 220, 220))
 
 
 def ejecutar_demo(
@@ -505,8 +427,10 @@ def ejecutar_demo(
         detector_manos = DetectorManos()
 
     camara = cv2.VideoCapture(indice_camara)
-    camara.set(cv2.CAP_PROP_FRAME_WIDTH, max(cfg_captura.ANCHO_CAMARA, 800))
-    camara.set(cv2.CAP_PROP_FRAME_HEIGHT, max(cfg_captura.ALTO_CAMARA, 480))
+    # Misma resolución que al capturar: el margen del recorte va en píxeles y con otra
+    # resolución la mano saldría a otra escala que en el dataset.
+    camara.set(cv2.CAP_PROP_FRAME_WIDTH, cfg_captura.ANCHO_CAMARA)
+    camara.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg_captura.ALTO_CAMARA)
 
     if not camara.isOpened():
         motor.cerrar()
@@ -519,11 +443,13 @@ def ejecutar_demo(
 
     tiempo_anterior = time.perf_counter()
     fps_suavizado = 0.0
+    registro = RegistroWebcam()
 
     print(
         "\nDemo en directo iniciada (ROI MediaPipe por defecto, carga bajo demanda).\n"
         "Haz clic en la ventana de la cámara y pulsa:\n"
-        "  [1] CNN Propia | [2] MobileNetV2 | [3] ResNet50 | [M] Cambiar ROI | [Q] Salir"
+        "  [1] CNN Propia | [2] MobileNetV2 | [3] ResNet50 | [M] Cambiar ROI | [Q] Salir\n"
+        "  [G] Registro para diagnóstico | [A E I O U] Vocal real | [L] Condición de luz"
     )
 
     try:
@@ -537,8 +463,9 @@ def ejecutar_demo(
             frame_limpio = frame.copy()
             alto, ancho = frame.shape[:2]
 
+            puntos_mano = None
             if modo_mediapipe and detector_manos is not None:
-                mano_detectada, _, mano_landmarks, caja_roi = detector_manos.detectar(frame_limpio)
+                mano_detectada, puntos_mano, mano_landmarks, caja_roi = detector_manos.detectar(frame_limpio)
                 if not mano_detectada:
                     caja_roi = None
                 else:
@@ -555,6 +482,15 @@ def ejecutar_demo(
                     miniatura_roi = cv2.resize(
                         recorte_bgr, cfg.TAMANO_IMAGEN, interpolation=cv2.INTER_LINEAR
                     )
+                    # Sin puntos (ROI fijo) no hay máscara: el modelo recibe el recorte con fondo.
+                    imagen = motor.imagen_activa()
+                    if puntos_mano is not None and imagen == "sin_fondo":
+                        puntos_roi = puntos_en_recorte(
+                            puntos_mano, frame_limpio.shape, caja_roi, miniatura_roi.shape[0]
+                        )
+                        miniatura_roi = quitar_fondo(miniatura_roi, puntos_roi)
+                    if imagen == "gris_clahe":
+                        miniatura_roi = gris_clahe(miniatura_roi)
                     motor.enviar_roi(miniatura_roi)
                 else:
                     motor.enviar_roi(None)
@@ -568,6 +504,10 @@ def ejecutar_demo(
                 latencia_ms,
                 modelos_en_ram,
             ) = motor.obtener_estado()
+
+            if probs_suavizadas is not None and cargando_tecla is None:
+                info_activa = INFO_MODELOS[tecla_activa]
+                registro.registrar(probs_suavizadas, info_activa["clave"], info_activa["version"])
 
             ahora = time.perf_counter()
             dt = max(ahora - tiempo_anterior, 1e-6)
@@ -611,7 +551,14 @@ def ejecutar_demo(
                     detector_manos = DetectorManos()
                 motor.limpiar_historial()
                 print(f"Modo ROI -> {'MediaPipe automático' if modo_mediapipe else 'Recuadro fijo'}")
+            elif tecla in (ord("g"), ord("G")):
+                print(registro.alternar())
+            elif tecla in (ord("l"), ord("L")):
+                print(registro.ciclar_luz())
+            elif chr(tecla).upper() in CLASES:
+                print(registro.marcar_vocal(chr(tecla).upper()))
     finally:
+        registro.cerrar()
         motor.cerrar()
         camara.release()
         cv2.destroyAllWindows()
@@ -632,9 +579,9 @@ def parsear_argumentos() -> argparse.Namespace:
     parser.add_argument(
         "--modelo-inicial",
         type=str,
-        default="2",
+        default="1",
         choices=["1", "2", "3"],
-        help="Modelo inicial: 1=CNN Propia, 2=MobileNetV2 (defecto), 3=ResNet50.",
+        help="Modelo inicial: 1=CNN Propia (defecto), 2=MobileNetV2, 3=ResNet50.",
     )
     parser.add_argument(
         "--roi-fijo",

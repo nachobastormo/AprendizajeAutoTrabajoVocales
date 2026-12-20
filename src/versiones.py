@@ -2,7 +2,10 @@
 
 Cada entrenamiento crea una versión nueva sin sobrescribir las anteriores:
     modelos/<modelo>_v<N>.keras
-    resultados/<modelo>_v<N>/
+    resultados/entrenamiento/<modelo>_v<N>/
+
+Las versiones anteriores a la comparativa están en `modelos/anteriores/` y
+`resultados/entrenamiento/anteriores/`; se buscan en las dos carpetas.
 
 Una versión está *completa* cuando tiene su `.keras` y su `metricas.json`. Si un
 entrenamiento se cancela a medias puede quedar un `.keras` sin resultados: esa
@@ -12,6 +15,7 @@ versión no se usa en la demo ni en la comparativa, pero su número no se reutil
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
 
@@ -20,11 +24,12 @@ RAIZ_PROYECTO = Path(__file__).resolve().parents[1]
 from config import entrenamiento as cfg  # noqa: E402
 
 CARPETA_MODELOS = RAIZ_PROYECTO / cfg.CARPETA_MODELOS
-CARPETA_RESULTADOS = RAIZ_PROYECTO / cfg.CARPETA_RESULTADOS
+CARPETA_ENTRENAMIENTOS = RAIZ_PROYECTO / cfg.CARPETA_ENTRENAMIENTOS
+SUBCARPETA_ANTERIORES = "anteriores"
 
 
 def nombre_versionado(modelo: str, version: int) -> str:
-    """`cnn_propia`, 3 -> `cnn_propia_v3` (nombre de fichero y de carpeta)."""
+    """`cnn_propia`, 3 -> `cnn_propia_v3`."""
     return f"{modelo}_v{version}"
 
 
@@ -37,19 +42,43 @@ def etiqueta(modelo: str, version: int) -> str:
     return f"{modelo} (iter. {version})"
 
 
+def _ruta(carpeta: Path, nombre: str) -> Path:
+    """`<carpeta>/anteriores/<nombre>` si existe; si no, `<carpeta>/<nombre>`."""
+    anterior = carpeta / SUBCARPETA_ANTERIORES / nombre
+    return anterior if anterior.exists() else carpeta / nombre
+
+
 def ruta_modelo(modelo: str, version: int) -> Path:
-    return CARPETA_MODELOS / f"{nombre_versionado(modelo, version)}.keras"
+    return _ruta(CARPETA_MODELOS, f"{nombre_versionado(modelo, version)}.keras")
 
 
 def carpeta_resultados(modelo: str, version: int) -> Path:
-    return CARPETA_RESULTADOS / nombre_versionado(modelo, version)
+    return _ruta(CARPETA_ENTRENAMIENTOS, nombre_versionado(modelo, version))
+
+
+def configuracion_datos(modelo: str, version: int) -> dict:
+    """Split, tamaño e imagen (`original`, `sin_fondo` o `gris_clahe`) con los que se entrenó
+    una versión, leídos de su `metricas.json`."""
+    with open(carpeta_resultados(modelo, version) / "metricas.json", "r", encoding="utf-8") as f:
+        hiperparametros = json.load(f)["hiperparametros"]
+    return {
+        "archivo_splits": hiperparametros["split"]["archivo"],
+        "persona_test": hiperparametros["split"]["persona_test"],
+        "tamano": hiperparametros["tamano_imagen"][0],
+        "imagen": hiperparametros.get("imagen", "original"),
+    }
 
 
 def _versiones_en(carpeta: Path, modelo: str, sufijo: str) -> set[int]:
+    """Versiones de `modelo` en `carpeta` y en su subcarpeta `anteriores/`."""
     patron = re.compile(rf"^{re.escape(modelo)}_v(\d+){re.escape(sufijo)}$")
-    if not carpeta.exists():
-        return set()
-    return {int(m.group(1)) for p in carpeta.iterdir() if (m := patron.match(p.name))}
+    return {
+        int(m.group(1))
+        for c in (carpeta, carpeta / SUBCARPETA_ANTERIORES)
+        if c.exists()
+        for p in c.iterdir()
+        if (m := patron.match(p.name))
+    }
 
 
 def versiones_completas(modelo: str) -> list[int]:
@@ -57,7 +86,7 @@ def versiones_completas(modelo: str) -> list[int]:
     con_modelo = _versiones_en(CARPETA_MODELOS, modelo, ".keras")
     con_resultados = {
         v
-        for v in _versiones_en(CARPETA_RESULTADOS, modelo, "")
+        for v in _versiones_en(CARPETA_ENTRENAMIENTOS, modelo, "")
         if (carpeta_resultados(modelo, v) / "metricas.json").exists()
     }
     return sorted(con_modelo & con_resultados)
@@ -70,10 +99,8 @@ def ultima_version(modelo: str) -> int | None:
 
 
 def siguiente_version(modelo: str) -> int:
-    """Número para un entrenamiento nuevo: uno más que cualquier versión existente."""
-    existentes = _versiones_en(CARPETA_MODELOS, modelo, ".keras") | _versiones_en(
-        CARPETA_RESULTADOS, modelo, ""
-    )
+    """Número para un entrenamiento nuevo: uno más que la mayor versión existente."""
+    existentes = _versiones_en(CARPETA_MODELOS, modelo, ".keras") | _versiones_en(CARPETA_ENTRENAMIENTOS, modelo, "")
     return max(existentes, default=0) + 1
 
 
@@ -97,7 +124,7 @@ def parsear_versiones(valores: list[str], modelos_validos: tuple[str, ...]) -> d
     for valor in valores:
         modelo, _, numero = valor.partition("=")
         modelo = modelo.strip().lower()
-        if modelo not in modelos_validos or not numero.strip().isdigit():
+        if modelo not in modelos_validos or not re.fullmatch(r"\d+", numero.strip()):
             raise SystemExit(
                 f"Versión no válida: '{valor}'. Formato: MODELO=N, con MODELO en {modelos_validos}."
             )

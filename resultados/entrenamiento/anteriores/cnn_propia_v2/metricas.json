@@ -1,0 +1,195 @@
+{
+  "modelo": "cnn_propia",
+  "version": 2,
+  "fecha_entrenamiento": "2026-12-16T12:57:08",
+  "estrategia": "desde_cero",
+  "descripcion": "Todas las fotos de jaume en Test, para medir con una persona que el modelo no ha visto, y 128 px para que cada entrenamiento tarde unos 40 minutos y no 2-3 horas.",
+  "hiperparametros": {
+    "epocas_max": 60,
+    "epocas_ejecutadas": 55,
+    "mejor_epoca_val_loss": 45,
+    "batch_size": 32,
+    "learning_rate_inicial": 0.0005,
+    "tamano_imagen": [
+      128,
+      128
+    ],
+    "split": {
+      "archivo": "metadata/generados/splits/sin_jaume.csv",
+      "persona_test": "jaume",
+      "sesiones_test": null
+    },
+    "data_augmentation": true,
+    "class_weight_balanced": true,
+    "semilla": 42,
+    "patience_early_stopping": 10,
+    "patience_reduce_lr": 4,
+    "factor_reduce_lr": 0.5,
+    "min_learning_rate": 1e-06,
+    "metrica_monitorizada": "val_loss",
+    "augmentation": {
+      "rotacion": 0.1,
+      "zoom": 0.15,
+      "traslacion": 0.08,
+      "brillo": 0.3,
+      "contraste": 0.3
+    },
+    "arquitectura": {
+      "bloques": [
+        [
+          32,
+          1,
+          0.0
+        ],
+        [
+          64,
+          1,
+          0.0
+        ],
+        [
+          128,
+          2,
+          0.15
+        ],
+        [
+          256,
+          2,
+          0.15
+        ]
+      ],
+      "tamano_kernel": 3,
+      "tamano_pool": 2,
+      "regularizacion_l2": 0.0001,
+      "unidades_densa": 128,
+      "dropout_densa": 0.4
+    },
+    "imagen": "original",
+    "solo_con_mano": false,
+    "fotos_excluidas": null,
+    "sesiones_excluidas": [
+      "luisluz_20261217_213746",
+      "luisluz_20261217_215619",
+      "luisluz_20261217_233454",
+      "luisluz_20261218_091229",
+      "nacho_20261218_150911",
+      "nacho_20261218_151531"
+    ]
+  },
+  "dataset": {
+    "num_train": 4940,
+    "num_val": 1060,
+    "num_test": 2200,
+    "clases": [
+      "A",
+      "E",
+      "I",
+      "O",
+      "U"
+    ]
+  },
+  "parametros": {
+    "parametros_totales": 1162213,
+    "parametros_entrenables": 1160485,
+    "parametros_no_entrenables": 1728
+  },
+  "tiempo_entrenamiento_seg": 2334.15,
+  "tiempo_entrenamiento_min": 38.9,
+  "mejor_val_loss": 0.09180264919996262,
+  "mejor_val_accuracy": 0.998113214969635,
+  "test_loss": 1.6153978109359741,
+  "test_accuracy": 0.7036363482475281,
+  "test_f1_macro": 0.6954622214297783,
+  "test_f1_weighted": 0.6987818211956143,
+  "errores_AEO": {
+    "A_como_E": 112,
+    "E_como_A": 0,
+    "A_como_O": 75,
+    "O_como_A": 0,
+    "E_como_O": 6,
+    "O_como_E": 181,
+    "total_errores_AEO": 374,
+    "total_errores_globales": 652
+  },
+  "matriz_confusion": [
+    [
+      183,
+      112,
+      30,
+      75,
+      0
+    ],
+    [
+      0,
+      594,
+      0,
+      6,
+      0
+    ],
+    [
+      0,
+      76,
+      281,
+      38,
+      5
+    ],
+    [
+      0,
+      181,
+      0,
+      219,
+      0
+    ],
+    [
+      0,
+      60,
+      57,
+      12,
+      271
+    ]
+  ],
+  "reporte_por_clase": {
+    "A": {
+      "precision": 1.0,
+      "recall": 0.4575,
+      "f1-score": 0.62778730703259,
+      "support": 400.0
+    },
+    "E": {
+      "precision": 0.5806451612903226,
+      "recall": 0.99,
+      "f1-score": 0.7319778188539742,
+      "support": 600.0
+    },
+    "I": {
+      "precision": 0.7635869565217391,
+      "recall": 0.7025,
+      "f1-score": 0.7317708333333334,
+      "support": 400.0
+    },
+    "O": {
+      "precision": 0.6257142857142857,
+      "recall": 0.5475,
+      "f1-score": 0.584,
+      "support": 400.0
+    },
+    "U": {
+      "precision": 0.9818840579710145,
+      "recall": 0.6775,
+      "f1-score": 0.8017751479289941,
+      "support": 400.0
+    },
+    "accuracy": 0.7036363636363636,
+    "macro avg": {
+      "precision": 0.7903660922994724,
+      "recall": 0.675,
+      "f1-score": 0.6954622214297783,
+      "support": 2200.0
+    },
+    "weighted avg": {
+      "precision": 0.7713005531168223,
+      "recall": 0.7036363636363636,
+      "f1-score": 0.6987818211956143,
+      "support": 2200.0
+    }
+  }
+}

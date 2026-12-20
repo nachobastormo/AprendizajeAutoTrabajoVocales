@@ -10,3 +10,6 @@ __pycache__/
 
 # Vídeos originales pesados (se guardan en local, no se suben a GitHub para no superar el límite de tamaño)
 videos/*.mp4
+
+# Datos derivados de dataset/ (se regeneran con src/preparacion/)
+dataset_derivados/

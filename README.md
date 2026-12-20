@@ -97,45 +97,42 @@ Para conseguir una buena **variabilidad lumínica** y que la CNN funcione en cua
 
 ```text
 AprendizajeAutoTrabajoVocales/
-├── main.py                 # Programa principal (ejecutar este archivo)
-├── config/
-│   ├── captura.py          # Configuración de la captura (cambiar aquí USUARIO = "tu_nombre")
-│   └── entrenamiento.py    # Hiperparámetros de entrenamiento, augmentation y arquitecturas
+├── main.py                 # Programa principal de captura (ejecutar este archivo)
+├── config/                 # Configuración (en captura.py cambiar USUARIO = "tu_nombre")
 ├── requirements.txt        # Dependencias del proyecto
 ├── README.md               # Esta guía
+├── z_misc/                 # Informe, presentación, PROCESO.txt (versiones y lecciones) y preguntas técnicas
 ├── src/
-│   ├── captura/                # 1. Crear el dataset
-│   │   ├── hand_detector.py    # Detección con MediaPipe y cálculo del recorte cuadrado (ROI)
-│   │   ├── capture_manager.py  # Guardado automático de fotos y registro en CSV
-│   │   ├── video_manager.py    # Grabación del vídeo original de la sesión
-│   │   └── invertir_dataset.py # Genera las copias en espejo (_flip) del dataset
-│   ├── entrenamiento/          # 2. Entrenar los modelos
-│   │   ├── data_pipeline.py    # División Train/Val/Test y preprocesado
-│   │   ├── modelos.py          # Arquitecturas: cnn_propia, mobilenetv2, resnet50
-│   │   └── entrenar.py         # python src/entrenamiento/entrenar.py --modelo todos
-│   ├── evaluacion/             # 3. Probar y comparar
-│   │   ├── evaluar.py          # python src/evaluacion/evaluar.py
-│   │   └── demo_webcam.py      # python src/evaluacion/demo_webcam.py
-│   └── versiones.py            # Numeración automática de versiones (v1, v2, v3...)
-├── modelos/                # Modelos entrenados: <modelo>_v<N>.keras (p. ej. cnn_propia_v3.keras)
-├── resultados/
-│   ├── cnn_propia_v3/      # Una carpeta por versión: metricas.json, historial.csv, curvas.png, matriz_confusion.csv/.png
-│   ├── ...
-│   └── comparativa/        # comparativa_modelos.csv, curvas.png, metricas.png, matrices_confusion.png
-├── dataset/                # Imágenes recortadas (224x224) organizadas por clase
-│   ├── A/
-│   ├── E/
-│   ├── I/
-│   ├── O/
-│   └── U/
+│   ├── captura/            # Detección de la mano, guardado de fotos y vídeo de la sesión
+│   ├── preparacion/        # Genera dataset_derivados/ (sin fondo, gris CLAHE, máscaras, fondos)
+│   ├── entrenamiento/      # Entrenar los modelos
+│   ├── evaluacion/         # Comparar modelos y demo con webcam
+│   └── diagnostico/        # Gráficas para entender los fallos
+├── dataset/                # Imágenes recortadas (224x224) organizadas por clase (A, E, I, O, U)
+├── dataset_derivados/      # Copias procesadas del dataset (no se suben a git)
 ├── metadata/
-│   └── etiquetas.csv       # Registro con nombre_imagen, etiqueta, usuario, fecha_hora, sesion
+│   ├── capturas/           # etiquetas.csv (nombre_imagen, etiqueta, usuario, fecha_hora, sesion) y fotos mal etiquetadas
+│   └── generados/          # Repartos (splits/), puntos de la mano y banco de fondos
+├── modelos/                # Modelos entrenados (<modelo>_v<N>.keras); las versiones antiguas en anteriores/
+├── resultados/             # entrenamiento/ (cada versión), evaluacion/, diagnostico/, puntos_mediapipe/
 └── videos/                 # Vídeos completos de cada sesión (se guardan solo en local)
 ```
 
 ---
 
-## 7. Subir tus capturas a GitHub
+## 7. Entrenar y probar los modelos
+
+```powershell
+python src/entrenamiento/entrenar.py --modelo cnn_propia   # nueva versión (registrarla antes en config/cnn_propia.py)
+python src/evaluacion/evaluar.py                           # comparativa de modelos
+python src/evaluacion/demo_webcam.py                       # demo en directo (1, 2, 3 cambian de modelo; Q sale)
+```
+
+Las versiones, los resultados y el resto de comandos están en `z_misc/PROCESO.txt`.
+
+---
+
+## 8. Subir tus capturas a GitHub
 
 Cuando termines tus 200 capturas de cada vocal, ejecuta en la terminal:
 

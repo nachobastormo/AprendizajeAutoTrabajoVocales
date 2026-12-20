@@ -1,0 +1,4 @@
+modelo,version,estrategia,test,tamano_px,test_accuracy_pct,test_f1_macro_pct,test_f1_weighted_pct,test_loss,mejor_val_accuracy_pct,epocas_ejecutadas,tiempo_min,parametros_totales,parametros_entrenables,errores_AEO,errores_totales
+cnn_propia (iter. 5),5,desde_cero,sesiones jose + luis,128,93.6,93.66,93.66,0.2552,99.89,60,152.5,1162213,1160485,9,128
+mobilenetv2 (iter. 3),3,feature_extraction,sesiones jose + luis,224,87.25,86.85,86.85,0.3795,98.38,59,84.2,2264389,6405,58,255
+resnet50 (iter. 3),3,feature_extraction,sesiones jose + luis,224,86.9,87.12,87.12,0.3499,99.39,60,233.75,23597957,10245,16,262

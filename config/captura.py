@@ -1,12 +1,12 @@
 """Configuración de la CAPTURA del dataset LSE (main.py y src/captura/).
 
 Aquí va todo lo relacionado con la toma de fotos: cámara, MediaPipe, recorte de
-la mano y rutas del dataset. Los hiperparámetros de entrenamiento están en
-`config/entrenamiento.py`.
+la mano y rutas del dataset. Las rutas de los datos derivados están en
+`config/preparacion.py` y los hiperparámetros de entrenamiento en `config/entrenamiento.py`.
 """
 
 # 1. Identificador del miembro del grupo (cambiar en cada portátil para no pisar fotos en GitHub)
-USUARIO = "nacho"
+USUARIO = "luisluz"
 
 # 2. Parámetros de la cámara
 INDICE_CAMARA = 0
@@ -33,4 +33,4 @@ UMBRAL_MOVIMIENTO_MANO = 0.012    # Diferencia mínima en los puntos para no gua
 VOCALES_VALIDAS = ["A", "E", "I", "O", "U"]
 CARPETA_DATASET = "dataset"
 CARPETA_VIDEOS = "videos"
-ARCHIVO_CSV = "metadata/etiquetas.csv"
+ARCHIVO_CSV = "metadata/capturas/etiquetas.csv"

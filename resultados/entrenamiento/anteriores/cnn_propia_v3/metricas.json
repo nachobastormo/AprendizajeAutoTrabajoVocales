@@ -1,0 +1,194 @@
+{
+  "modelo": "cnn_propia",
+  "version": 3,
+  "fecha_entrenamiento": "2026-12-18T11:11:50",
+  "estrategia": "desde_cero",
+  "descripcion": "Test = dos sesiones completas (jose_162002 y luis_110552); Train y Val con el resto de sesiones, incluidas las de luisluz con luz frontal. Foto en color con su fondo.",
+  "hiperparametros": {
+    "epocas_max": 60,
+    "epocas_ejecutadas": 51,
+    "mejor_epoca_val_loss": 41,
+    "batch_size": 32,
+    "learning_rate_inicial": 0.0005,
+    "tamano_imagen": [
+      128,
+      128
+    ],
+    "split": {
+      "archivo": "metadata/generados/splits/sesiones.csv",
+      "persona_test": null,
+      "sesiones_test": [
+        "jose_20261129_162002",
+        "luis_20261202_110552"
+      ]
+    },
+    "data_augmentation": true,
+    "class_weight_balanced": true,
+    "semilla": 42,
+    "patience_early_stopping": 10,
+    "patience_reduce_lr": 4,
+    "factor_reduce_lr": 0.5,
+    "min_learning_rate": 1e-06,
+    "metrica_monitorizada": "val_loss",
+    "augmentation": {
+      "rotacion": 0.1,
+      "zoom": 0.15,
+      "traslacion": 0.08,
+      "brillo": 0.3,
+      "contraste": 0.3
+    },
+    "arquitectura": {
+      "bloques": [
+        [
+          32,
+          1,
+          0.0
+        ],
+        [
+          64,
+          1,
+          0.0
+        ],
+        [
+          128,
+          2,
+          0.15
+        ],
+        [
+          256,
+          2,
+          0.15
+        ]
+      ],
+      "tamano_kernel": 3,
+      "tamano_pool": 2,
+      "regularizacion_l2": 0.0001,
+      "unidades_densa": 128,
+      "dropout_densa": 0.4
+    },
+    "imagen": "original",
+    "solo_con_mano": false,
+    "fotos_excluidas": null,
+    "sesiones_excluidas": [
+      "nacho_20261218_150911",
+      "nacho_20261218_151531"
+    ]
+  },
+  "dataset": {
+    "num_train": 8398,
+    "num_val": 1802,
+    "num_test": 2000,
+    "clases": [
+      "A",
+      "E",
+      "I",
+      "O",
+      "U"
+    ]
+  },
+  "parametros": {
+    "parametros_totales": 1162213,
+    "parametros_entrenables": 1160485,
+    "parametros_no_entrenables": 1728
+  },
+  "tiempo_entrenamiento_seg": 6219.81,
+  "tiempo_entrenamiento_min": 103.66,
+  "mejor_val_loss": 0.07449725270271301,
+  "mejor_val_accuracy": 0.9994450807571411,
+  "test_loss": 1.1027673482894897,
+  "test_accuracy": 0.7595000267028809,
+  "test_f1_macro": 0.7540100643330943,
+  "test_f1_weighted": 0.7540100643330943,
+  "errores_AEO": {
+    "A_como_E": 0,
+    "E_como_A": 89,
+    "A_como_O": 0,
+    "O_como_A": 0,
+    "E_como_O": 1,
+    "O_como_E": 0,
+    "total_errores_AEO": 90,
+    "total_errores_globales": 481
+  },
+  "matriz_confusion": [
+    [
+      400,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      89,
+      208,
+      0,
+      1,
+      102
+    ],
+    [
+      41,
+      0,
+      200,
+      19,
+      140
+    ],
+    [
+      0,
+      0,
+      2,
+      356,
+      42
+    ],
+    [
+      45,
+      0,
+      0,
+      0,
+      355
+    ]
+  ],
+  "reporte_por_clase": {
+    "A": {
+      "precision": 0.6956521739130435,
+      "recall": 1.0,
+      "f1-score": 0.8205128205128205,
+      "support": 400.0
+    },
+    "E": {
+      "precision": 1.0,
+      "recall": 0.52,
+      "f1-score": 0.6842105263157895,
+      "support": 400.0
+    },
+    "I": {
+      "precision": 0.9900990099009901,
+      "recall": 0.5,
+      "f1-score": 0.6644518272425249,
+      "support": 400.0
+    },
+    "O": {
+      "precision": 0.9468085106382979,
+      "recall": 0.89,
+      "f1-score": 0.9175257731958762,
+      "support": 400.0
+    },
+    "U": {
+      "precision": 0.5555555555555556,
+      "recall": 0.8875,
+      "f1-score": 0.6833493743984601,
+      "support": 400.0
+    },
+    "accuracy": 0.7595,
+    "macro avg": {
+      "precision": 0.8376230500015774,
+      "recall": 0.7595000000000001,
+      "f1-score": 0.7540100643330943,
+      "support": 2000.0
+    },
+    "weighted avg": {
+      "precision": 0.8376230500015773,
+      "recall": 0.7595,
+      "f1-score": 0.7540100643330943,
+      "support": 2000.0
+    }
+  }
+}

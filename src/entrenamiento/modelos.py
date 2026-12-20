@@ -45,83 +45,50 @@ def construir_cnn_propia(
     kernel = (cfg.CNN_TAMANO_KERNEL, cfg.CNN_TAMANO_KERNEL)
     pool = (cfg.CNN_TAMANO_POOL, cfg.CNN_TAMANO_POOL)
 
-    capas: list[layers.Layer] = [keras.Input(shape=input_shape, name="imagen_entrada")]
-
+    capas: list[layers.Layer] = []
     for filtros, num_convs, spatial_dropout in cfg.CNN_BLOQUES:
         for _ in range(num_convs):
             capas += [
-                layers.Conv2D(
-                    filtros, kernel, padding="same", use_bias=False, kernel_regularizer=reg_l2
-                ),
+                layers.Conv2D(filtros, kernel, padding="same", use_bias=False, kernel_regularizer=reg_l2),
                 layers.BatchNormalization(),
                 layers.Activation("relu"),
             ]
         capas.append(layers.MaxPooling2D(pool))
         if spatial_dropout > 0:
             capas.append(layers.SpatialDropout2D(spatial_dropout))
-
-    # Clasificador final
     capas += [
         layers.GlobalAveragePooling2D(),
         layers.Dense(cfg.CNN_UNIDADES_DENSA, activation="relu", kernel_regularizer=reg_l2),
         layers.Dropout(cfg.CNN_DROPOUT_DENSA),
         layers.Dense(num_clases, activation="softmax", name="salida_vocales"),
     ]
-    return keras.Sequential(capas, name="cnn_propia")
+    entrada = keras.Input(shape=input_shape, name="imagen_entrada")
+    return keras.Sequential([entrada, *capas], name="cnn_propia")
 
 
-def construir_mobilenetv2(
+def construir_transfer(
+    nombre: str,
     input_shape: tuple[int, int, int] = (*cfg.TAMANO_IMAGEN, 3),
     num_clases: int = len(cfg.VOCALES_VALIDAS),
     entrenar_base: bool = cfg.TL_ENTRENAR_BASE,
 ) -> keras.Model:
-    """Modelo 2: Transfer Learning con `MobileNetV2` (pesos `imagenet`).
+    """Modelos 2 y 3: Transfer Learning con `MobileNetV2` o `ResNet50` (pesos `imagenet`).
 
-    Por defecto usa estrategia de *Feature Extraction* (`entrenar_base=False`):
-    la base preentrenada permanece congelada (con `BatchNormalization` en modo
-    inferencia) y se entrena únicamente la cabecera de clasificación de 5 vocales.
-    """
-    entradas = keras.Input(shape=input_shape, name="imagen_entrada")
-    base = applications.MobileNetV2(
-        weights=cfg.TL_PESOS,
-        include_top=False,
-        input_shape=input_shape,
-    )
-    base.trainable = entrenar_base
-
-    x = base(entradas, training=False)
-    x = layers.GlobalAveragePooling2D(name="gap")(x)
-    x = layers.Dropout(cfg.TL_DROPOUT_CABECERA, name="dropout_cabecera")(x)
-    salidas = layers.Dense(num_clases, activation="softmax", name="salida_vocales")(x)
-
-    return keras.Model(inputs=entradas, outputs=salidas, name="mobilenetv2")
-
-
-def construir_resnet50(
-    input_shape: tuple[int, int, int] = (*cfg.TAMANO_IMAGEN, 3),
-    num_clases: int = len(cfg.VOCALES_VALIDAS),
-    entrenar_base: bool = cfg.TL_ENTRENAR_BASE,
-) -> keras.Model:
-    """Modelo 3: Transfer Learning con `ResNet50` (pesos `imagenet`).
-
-    Por defecto usa estrategia de *Feature Extraction* (`entrenar_base=False`),
-    con idéntica cabecera de clasificación que `MobileNetV2` para que la
+    Por defecto usa estrategia de *Feature Extraction* (`entrenar_base=False`): la base
+    preentrenada permanece congelada (con `BatchNormalization` en modo inferencia) y se
+    entrena únicamente la cabecera de clasificación, idéntica en los dos para que la
     comparativa entre ambas arquitecturas preentrenadas sea directa y justa.
     """
+    clase_base = {"mobilenetv2": applications.MobileNetV2, "resnet50": applications.ResNet50}[nombre]
     entradas = keras.Input(shape=input_shape, name="imagen_entrada")
-    base = applications.ResNet50(
-        weights=cfg.TL_PESOS,
-        include_top=False,
-        input_shape=input_shape,
-    )
+    base = clase_base(weights=cfg.TL_PESOS, include_top=False, input_shape=input_shape)
     base.trainable = entrenar_base
 
     x = base(entradas, training=False)
     x = layers.GlobalAveragePooling2D(name="gap")(x)
     x = layers.Dropout(cfg.TL_DROPOUT_CABECERA, name="dropout_cabecera")(x)
     salidas = layers.Dense(num_clases, activation="softmax", name="salida_vocales")(x)
-
-    return keras.Model(inputs=entradas, outputs=salidas, name="resnet50")
+    return keras.Model(inputs=entradas, outputs=salidas, name=nombre)
 
 
 def construir_modelo(
@@ -131,17 +98,10 @@ def construir_modelo(
     entrenar_base: bool = cfg.TL_ENTRENAR_BASE,
 ) -> keras.Model:
     """Fábrica común para instanciar cualquiera de los 3 modelos por nombre."""
-    nombre = nombre.lower().strip()
     if nombre == "cnn_propia":
         return construir_cnn_propia(input_shape=input_shape, num_clases=num_clases)
-    if nombre == "mobilenetv2":
-        return construir_mobilenetv2(
-            input_shape=input_shape, num_clases=num_clases, entrenar_base=entrenar_base
-        )
-    if nombre == "resnet50":
-        return construir_resnet50(
-            input_shape=input_shape, num_clases=num_clases, entrenar_base=entrenar_base
-        )
+    if nombre in ("mobilenetv2", "resnet50"):
+        return construir_transfer(nombre, input_shape=input_shape, num_clases=num_clases, entrenar_base=entrenar_base)
     raise ValueError(f"Modelo '{nombre}' no reconocido. Opciones: {MODELOS_DISPONIBLES}")
 
 

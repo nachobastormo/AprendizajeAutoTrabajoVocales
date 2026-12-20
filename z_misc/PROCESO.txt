@@ -1,0 +1,308 @@
+PROCESO DE ENTRENAMIENTO DE LA CNN PROPIA (VOCALES LSE A, E, I, O, U)
+===============================================================================
+
+1. QUÉ SE HACE
+--------------
+Objetivo de la práctica: diseñar, entrenar y evaluar CNN en Keras que clasifiquen las cinco
+vocales de la Lengua de Signos Española a partir de fotos de la mano, y comparar al menos
+tres modelos (cnn_propia, mobilenetv2 y resnet50) en igualdad de condiciones.
+Cada foto es un recorte de 224x224 de la mano, hecho con MediaPipe al capturar (README.md).
+Lo que importa es que el modelo acierte con personas, sitios y luces que no ha visto, no
+solo con fotos parecidas a las de entrenamiento.
+
+Versiones: por el camino se probaron más versiones y variantes de cada una (otros tamaños de
+imagen, otros preprocesados, otras formas de validar, más o menos datos y épocas). Las que no
+mejoraban se descartaron. Las cinco que quedan son las más significativas: cada una es un
+punto de control del proceso, la mejor de su fase y la que nos llevó a la siguiente.
+
+2. DATOS
+--------
+- dataset/A, E, I, O, U: fotos originales y su copia espejo (_flip). 14.200 en total.
+- metadata/capturas/etiquetas.csv: nombre, vocal, persona, fecha y sesión de cada foto.
+- Personas y sesiones (fotos contando los espejos):
+    jaume    2.200   2 sesiones del mismo día (una con luz muy distinta: brillo 148 frente a 62)
+    jose     2.000   2 sesiones con 10 minutos de diferencia
+    luis     2.000   2 sesiones de días distintos
+    luisluz  4.000   la misma persona que luis, en 4 sesiones nuevas con luz frontal
+                     (A, E e I primero; O y U después)
+    nacho    4.000   1 sesión de noviembre y 2 del 18/12 (las del 18/12 son el Test extra)
+- La captura guarda una foto cada 0,35 s: dentro de una sesión las fotos son casi iguales.
+
+Datos derivados, en dataset_derivados/ (scripts en src/preparacion/; fuera de git, se pueden
+regenerar en cualquier momento):
+- mediapipe_dataset.py: una sola pasada de MediaPipe por todas las fotos. MediaPipe encuentra
+  la mano en el 99,5%; las demás se apuntan en metadata/generados/sin_fondo_fallos.csv y la v4 y la v5
+  las dejan fuera (solo_con_mano). Con los 21 puntos escribe:
+  - metadata/generados/puntos_mano.csv: los puntos (x, y, z) de cada foto. Los usa la red de puntos
+    (sección 7).
+  - dataset_derivados/mascaras/: la silueta de la mano (palma rellena y un trazo por dedo,
+    mascara_mano.py). Sirve para pegar la mano sobre otro fondo (v5) y para el banco de fondos.
+  - dataset_derivados/sin_fondo/: la foto con todo lo que no es mano en negro. Solo lo usa la
+    v4; no se guarda en el proyecto y hay que regenerarlo para volver a evaluarla.
+- dataset_derivados/gris_clahe/ (gris_clahe.py): la foto con su fondo, en gris y con el
+  contraste ecualizado por zonas (CLAHE). Solo OpenCV, sin los puntos. Lo usa la v5.
+- dataset_derivados/fondos/ y metadata/generados/fondos.csv (fondos_dataset.py, después de los puntos): 594
+  fondos reales sacados de fotos de Train de 9 sesiones, con la mano borrada (inpainting
+  con la máscara), y 400 sintéticos. Ninguno sale de las sesiones de Test ni del Test extra.
+  Lo usan la v5 y las v3 de mobilenetv2 y resnet50 al entrenar.
+- metadata/capturas/fotos_excluidas.csv: lista hecha a mano de fotos mal etiquetadas, con el motivo
+  de cada una. La quitan la v5 y las v3 de mobilenetv2 y resnet50.
+
+3. CÓMO SE MIDE
+---------------
+Tres formas de repartir, de menos a más honesta:
+- Por fotos al azar (v1): 70/15/15 estratificado por vocal y persona. Da un 99% engañoso,
+  porque casi cada foto de Test tiene una gemela en Train.
+- Por persona (v2): jaume entera en Test.
+- Por sesiones (v3 a v5): Test = las sesiones jose_20261129_162002 y luis_20261202_110552
+  (2.000 fotos). La de jose es casi gemela de su sesión de Train (10 minutos antes); la
+  cifra honesta es la de luis.
+Validación: en todas las versiones son fotos sueltas de las sesiones de Train, así que
+marca siempre el 99-100% y no sirve para comparar versiones. Se probó validar la v5 con las
+dos sesiones de jaume (una persona que no está ni en Train ni en Test), pero eso lo saca de
+Train y la v5 bajó al 72.7% en Test (luis 47%): con cuatro personas no sobra ninguna.
+Test extra: las dos sesiones de nacho del 18/12 (1.970 fotos con mano). No están en ningún
+reparto de ninguna versión, así que es un Test común y a ciegas para todas. La de las
+15:15 tiene luz cálida y la mano más cerca.
+
+Los repartos están en metadata/generados/splits/, uno por versión. Se pueden regenerar: con el
+etiquetas.csv actual y la configuración de config/cnn_propia.py salen idénticos (comprobado
+fila a fila el 19/12/2026). entrenar.py no rehace un reparto que ya existe.
+
+4. CONFIGURACIÓN COMÚN (config/entrenamiento.py)
+-----------------------------------------------
+- Semilla 42. Batch 32. Adam con learning rate inicial 5e-4. Máximo 60 épocas.
+- EarlyStopping (patience 10) y ReduceLROnPlateau (patience 4, factor 0.5) sobre val_loss.
+  Se guarda la época con menor val_loss.
+- Pesos de clase balanceados (E tiene más fotos).
+- Augmentation en Train: rotación ±36°, zoom ±15%, desplazamiento 8%, brillo y contraste ±30%.
+  Sin espejo aleatorio: los espejos ya están en el dataset.
+- cnn_propia: 4 bloques convolucionales (32, 64, 128x2, 256x2) con BatchNorm, MaxPooling,
+  L2 1e-4 y SpatialDropout 0.15; GlobalAveragePooling; Dense 128 con Dropout 0.4; softmax de
+  5 clases. 1.162.213 parámetros, el 97% en las 6 capas Conv2D. La misma en todas las
+  versiones.
+
+5. LAS CINCO VERSIONES (config/cnn_propia.py)
+---------------------------------------------
+  v1   Reparto al azar por fotos, 224 px, foto original.
+  v2   jaume entera en Test. 128 px (una prueba pasa de 2-3 h a 40 min).
+  v3   Reparto por sesiones, foto original en color con su fondo, con todas las fotos de
+       luisluz.
+  v4   Igual que la v3 pero con el fondo quitado (dataset_derivados/sin_fondo/). Mismo
+       reparto: solo cambia el fondo.
+  v5   Foto con su fondo, en gris + CLAHE. Al entrenar, en la mitad de las fotos se cambia el
+       fondo por otro del banco antes de aplicar CLAHE. Sin las fotos mal etiquetadas. Al
+       predecir no hace falta MediaPipe salvo para el recorte.
+
+6. RESULTADOS
+-------------
+Test de cada versión (no son comparables entre grupos, cada uno tiene su Test):
+  v1   99.84%  F1 99.84%  Test al azar (1.230 fotos)   60 épocas  161 min
+  v2   70.36%  F1 69.55%  jaume (2.200 fotos)          55 épocas   39 min
+  v3   75.95%  F1 75.40%  sesiones jose + luis         51 épocas  104 min
+  v4   85.55%  F1 85.84%  las mismas                   60 (mejor la 60)
+  v5   93.60%  F1 93.66%  las mismas                   60 (mejor la 57)  153 min
+
+Test extra (nacho 18/12, a ciegas para todas; resultados/evaluacion/sesiones/tabla_versiones.csv):
+             las dos   15:09   15:15 (luz cálida)
+  v1         71.8%     99.5%    45.0%
+  v2         67.0%     99.1%    35.8%
+  v3         72.2%     99.3%    46.0%
+  v4         98.2%     99.9%    96.6%
+  v5         96.6%    100.0%    93.4%
+La v1, con su 99.84%, se queda en el 72% en cuanto la luz cambia: es la prueba más clara de
+que el 99% era memoria.
+
+Por sesión de Test y por vocal en la de luis (200 fotos por vocal):
+         jose    luis    A     E     I     O     U     errores con confianza > 0.9
+  v3     100%    51.9%   100   4     0     78    77.5  139 de 481
+  v4     99.2%   71.9%   100   42.5  58.5  86.5  72     96 de 289
+  v5     98.8%   88.4%   100   90.5  72    92    87.5   37 de 128
+
+Aciertos por vocal en todo el Test (de 400) y vocal "sumidero" (la que responde al dudar):
+         A     E     I     O     U
+  v3    400   208   200   356   355   U
+  v4    398   285   315   373   344   A
+  v5    400   373   340   384   375   A (casi todo I->A)
+
+Webcam con la v1 (prueba a mano, antes de cambiar el reparto):
+  A  poca luz: acierta      luz frontal: predice E o I
+  E  falla en las dos
+  I  poca luz: predice A    luz frontal: acierta
+  O, U aciertan siempre
+Las vocales de puño (A, E, I) son las que fallaban; la luz cambiaba la respuesta.
+
+Comparativa con los modelos preentrenados (resultados/evaluacion/comparativa/):
+                   Test     luis    Test extra  parámetros (entrenables)    tiempo
+  cnn_propia v5    93.60%   88.4%   96.6%        1.162.213 (1.160.485)      153 min (60 épocas)
+  mobilenetv2 v3   87.25%   84.1%   84.9%        2.264.389 (6.405)           84 min (59 épocas)
+  resnet50 v3      86.90%   95.6%   83.5%       23.597.957 (10.245)         234 min (60 épocas)
+Las v3 de mobilenetv2 y resnet50 usan las mismas fotos, reparto, fondos cambiados e
+hiperparámetros que la v5, pero en color y a 224 px, como se preentrenaron; la base está
+congelada y solo se entrena la cabecera. La v5 gana en Test y en el Test extra. resnet50 es
+la mejor en la sesión de luis, pero cae al 78.2% en la de jose y al 69.5% en la de nacho con
+luz cálida: sus rasgos de ImageNet en color dependen de la luz y el fondo de cada sesión.
+Las v2 (Test al azar, 99.02% y 99.84%) se entrenaron con el reparto de la v1 y valores
+anteriores del bucle, y tienen el mismo problema que la v1. No se guardan ni sus modelos
+ni sus resultados.
+
+7. LO QUE HEMOS APRENDIDO, FASE A FASE
+--------------------------------------
+Fase 1, v1: el 99% que no funcionaba en la webcam.
+  99.84% en Test, 2 errores en 1.230 fotos. En la webcam fallaba A, E e I según la luz, y en
+  el Test extra se queda en el 72%. Causa: con una foto cada 0,35 s, las fotos de Test tenían
+  gemelas en Train.
+  Lección 1. Las fotos de una sesión no son independientes: Train y Test se separan por
+  persona o por sesión, nunca por fotos sueltas.
+
+Fase 2, v2: la precisión real.
+  Con jaume fuera, 70.36%. Esa era la cifra con una persona nueva. Se baja a 128 px para poder
+  hacer más pruebas: la v1 a 224 px tardó 161 minutos y la v2 39.
+
+Fase 3, v3: más datos y por sesiones.
+  Con una sola persona en Test la cifra depende de esa persona; se pasa a dejar fuera dos
+  sesiones y se añaden las fotos de luisluz con luz frontal: 75.95%. Por sesión, la v3 da 100%
+  en jose y 52% en luis (E 4%, I 0%): el 76% era la media de una sesión memorizada y otra en
+  la que fallaba la mitad, aunque en Train había 800 fotos de E e I de la misma persona. Lo que
+  fallaba eran las condiciones de la sesión, no la persona.
+  Lección 2. Mirar los resultados por sesión y por vocal, no solo la media.
+  Lección 3. Cada versión cambia una sola cosa respecto a la anterior, para saber a qué se
+  debe la diferencia.
+
+Fase 4, v4: el fondo.
+  Si acierta una sesión y falla otra de la misma persona, se fija en lo que cambia entre
+  sesiones: la luz y el fondo. Quitando el fondo con los puntos de MediaPipe, y con el mismo
+  reparto que la v3, la sesión de luis pasa del 52% al 72% (E 4 -> 42%, I 0 -> 58%) y el Test
+  extra del 72% al 98%. Quedan fallos muy seguros (un tercio con más del 90%) y la mejor
+  época fue la última.
+  Lección 4. El modelo usaba el fondo para decidir.
+  Lección 5. La vocal "sumidero" cambia de una versión a otra (U en la v3, A en la v4, I en la
+  v5): cuando duda, el modelo no se guía por la forma de la mano sino por otras cosas de la
+  imagen.
+
+Prueba aparte: la red de los 21 puntos (src/puntos_mediapipe/, no es una CNN).
+  Los 21 puntos (x, y, z) relativos a la muñeca y escalados al tamaño de la mano, en una red
+  densa 63 -> 256 -> 128 -> 5 (Dropout 0.3, 40 épocas, ~20 s por entrenamiento). Con el
+  reparto de la v5 y 10 semillas: luis 98.8% (98.5-99.0), jose 99.5%, Test extra 100%. Con
+  cada persona entera fuera (3 semillas): jaume 99.1%, jose 99.1%, nacho 99.6% y luis 98.2%
+  (luis contando también las fotos de luisluz).
+  Conclusión: los gestos sí se distinguen; los fallos de la CNN venían de la luz, la piel y
+  el fondo. Errores que quedan: E<->O (dedos curvados delante de la palma) y fotos en las que
+  MediaPipe coloca mal los dedos. No se usa como modelo porque la práctica pide una CNN.
+
+Fase 5, v5: sin quitar el fondo.
+  Quitar el fondo obliga a depender de MediaPipe también al predecir. La v5 deja el fondo y
+  usa gris + CLAHE, que iguala la luz entre sesiones. Como en luisluz cada vocal se grabó en
+  un sitio distinto (A ante una pared lisa, E de noche, I junto a una cortina...), el fondo
+  delataría la vocal; por eso al entrenar se cambia el fondo de la mitad de las fotos de Train.
+  Resultado: 93.60%, la mejor CNN; luis 88.4% y Test extra 96.6%. Frente a la v4 mejoran todas
+  las vocales de luis. El fallo que queda es I->A (54 de las 200 I de luis).
+  La primera v5 dio 90.15% (luis 81.6%, U 47%) por un fallo del código: al componer Train,
+  varios hilos usaban a la vez el mismo objeto CLAHE de OpenCV y alrededor de un tercio de las
+  fotos de Train salían corruptas. Con un objeto por hilo, la U de luis sube del 47% al 87.5%.
+  Lección 6. Si cada vocal se graba en un sitio, el fondo se convierte en la etiqueta.
+
+Lo común a todo lo que ha funcionado: obligar a la CNN a fijarse en la forma de la mano y no
+en el fondo o la luz (v4 quitando el fondo, v5 con CLAHE y fondos cambiados).
+
+8. LA DEMO (src/evaluacion/demo_webcam.py)
+-----------------------------------------
+- Carga la última versión de cada modelo (ahora la v5) o la que se pida con --version, y
+  prepara el recorte como lo espera esa versión: sin fondo (v4), en gris con CLAHE (v5) o
+  tal cual. Cámara a 640x480, como en la captura.
+- Umbral de confianza 0.8: por debajo muestra "?" en naranja en vez de la vocal. En el Test
+  y el Test extra, con 0.8 se siguen mostrando el 95% de los aciertos de la v5 y se ocultan
+  más de la mitad de los fallos (pasan 83 de 194; resultados/evaluacion/sesiones/umbral.csv).
+- Se probó también esperar a que la mano estuviera quieta, pero avisaba de movimiento
+  demasiadas veces y se quitó.
+
+9. ESTRUCTURA Y CÓMO SE EJECUTA CADA COSA
+-----------------------------------------
+Siempre con el entorno .venv (Python 3.10): .venv\Scripts\python.exe ...
+
+Captura y datos derivados (en este orden):
+  python main.py                                       fotos nuevas (USUARIO en config/captura.py)
+  python src/captura/invertir_dataset.py               espejos _flip
+  python src/preparacion/mediapipe_dataset.py          puntos_mano.csv, mascaras/ (v5) y sin_fondo/ (v4)
+  python src/preparacion/gris_clahe.py                 dataset_derivados/gris_clahe/ (v5)
+  python src/preparacion/fondos_dataset.py --splits metadata/generados/splits/sesiones_gris_clahe.csv
+                                                       dataset_derivados/fondos/ (v5)
+  (mediapipe_dataset y gris_clahe solo procesan las fotos nuevas; con --forzar las rehacen todas)
+
+Entrenamiento (una versión cada vez):
+  python src/entrenamiento/entrenar.py --modelo cnn_propia --version-forzada N
+      La versión tiene que estar registrada antes en config/cnn_propia.py. Escribe
+      modelos/cnn_propia_vN.keras y resultados/entrenamiento/cnn_propia_vN/ (metricas.json,
+      historial.csv, curvas.png, matriz_confusion.csv/.png).
+  python src/entrenamiento/entrenar.py --modelo mobilenetv2 --version-forzada 3   (o resnet50)
+      Sus versiones están en VERSIONES_TL de config/entrenamiento.py.
+
+Evaluación:
+  python src/evaluacion/evaluar.py --version cnn_propia=5
+      resultados/evaluacion/comparativa/: tabla y gráficas de los tres modelos.
+  python src/evaluacion/evaluar_sesiones.py --umbral
+      resultados/evaluacion/sesiones/: tabla_versiones.csv (Test, por sesión, Test extra, errores
+      seguros), matrices_luis.csv y umbral.csv. Las tablas de la sección 6. Para la v4 hace
+      falta antes dataset_derivados/sin_fondo/ (mediapipe_dataset.py).
+  python src/evaluacion/figura_informe.py
+      resultados/evaluacion/comparativa/matrices_luis.png: matrices de la v5, mobilenetv2 y resnet50 en la sesión de luis.
+  python src/evaluacion/demo_webcam.py [--version cnn_propia=5]
+
+Diagnóstico:
+  python src/diagnostico/diagnosticar.py [--seccion datos|modelo|webcam] [--version cnn_propia=N]
+      resultados/diagnostico/: datos (brillo y balance de clases), modelo (matriz por tanda,
+      precisión por persona, embeddings, Grad-CAM de los errores) y registro de la webcam.
+      Sin --version analiza la última (v5).
+
+Red de los puntos:
+  python src/puntos_mediapipe/entrenar_puntos.py [--persona-fuera]
+      resultados/puntos_mediapipe/sesiones.csv o persona_fuera.csv.
+
+Carpetas:
+  config/      una por fase: captura.py, preparacion.py (rutas de los datos derivados),
+               entrenamiento.py, cnn_propia.py (las 5 versiones), diagnostico.py
+  src/         versiones.py, captura/ (crear dataset/), preparacion/ (datos derivados),
+               entrenamiento/, evaluacion/, diagnostico/, puntos_mediapipe/
+  dataset/     las capturas, en git
+  dataset_derivados/   gris_clahe/, mascaras/ y fondos/, lo que usa la v5 (fuera de git, se
+               regeneran)
+  metadata/    capturas/   etiquetas.csv y fotos_excluidas.csv
+               generados/  lo que generan los scripts: sin_fondo_fallos.csv, puntos_mano.csv,
+                           fondos.csv y splits/ (aleatorio.csv: v1 y las v2 de mobilenetv2 y
+                           resnet50; sin_jaume.csv: v2; sesiones.csv: v3; sesiones_sin_fondo.csv:
+                           v4; sesiones_gris_clahe.csv: v5; sesiones_preentrenados.csv: las v3
+                           de mobilenetv2 y resnet50, mismo reparto que la v5 con la foto en color)
+  modelos/     cnn_propia_v5, mobilenetv2_v3 y resnet50_v3; anteriores/ con cnn_propia_v1..v4
+  resultados/  una carpeta por cada carpeta de src/ que genera resultados:
+               entrenamiento/   cnn_propia_v5, mobilenetv2_v3, resnet50_v3 y anteriores/ con
+                                cnn_propia_v1..v4 (métricas, curvas y matriz de cada versión)
+               evaluacion/      comparativa/ (evaluar.py, figura_informe.py) y sesiones/
+                                (evaluar_sesiones.py)
+               diagnostico/     datos/, modelo/ y webcam/ (diagnosticar.py)
+               puntos_mediapipe/  la red de los puntos (entrenar_puntos.py)
+  z_misc/      informe.pdf (una página; su Figura 1 es
+               resultados/evaluacion/comparativa/matrices_luis.png), presentacion.pdf,
+               FAQs.txt (preguntas técnicas para la defensa) y este PROCESO.txt (qué se ha
+               hecho y por qué)
+  README.md    cómo usarlo
+
+10. CONCLUSIÓN
+--------------
+Con un reparto honesto la mejor CNN es la v5 (93.60% en Test, 88% en la sesión de luis, 97%
+en el Test extra). Con los mismos datos, mobilenetv2 y resnet50 se quedan en el 87% en Test
+y el 84-85% en el Test extra. El 99% del principio se debía a fotos casi duplicadas en Train
+y Test: la v1 se queda en el 72% en el Test extra.
+Límites: cada cifra sale de un solo entrenamiento, y con una sola sesión honesta en Test una
+diferencia de pocos puntos puede ser azar del entrenamiento. La validación por fotos no
+sirve para elegir el modelo, y hay pocas condiciones distintas (días, sitios y luces): 13
+sesiones, varias del mismo día.
+
+11. PENDIENTE
+-------------
+- Repetir la v5 con varias semillas para dar la cifra como media y desviación.
+- Más sesiones en días, sitios y luces distintos, mejor con más personas. Es el límite
+  principal; también arreglaría la validación.
+
+Lo que haríamos distinto desde el principio: separar por sesión desde el primer día y grabar
+cada sesión (y cada vocal) en condiciones variadas; cambiar una sola cosa por versión y dejarla
+escrita en config/cnn_propia.py; mirar siempre los resultados por sesión y por vocal.

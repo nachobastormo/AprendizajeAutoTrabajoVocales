@@ -1,0 +1,608 @@
+PREGUNTAS TÉCNICAS PARA LA DEFENSA
+Reconocimiento de las vocales de la LSE con una CNN propia y transfer learning
+
+Cada pregunta lleva una respuesta corta para decir en voz alta y, a veces, un
+"si insiste" con el detalle. La parte 2 son los conceptos con su ejemplo en el
+proyecto y la parte 3, las cifras clave.
+
+
+==========================================================================
+PARTE 1. PREGUNTAS PROBABLES Y CÓMO CONTESTARLAS
+==========================================================================
+
+--------------------------------------------------------------------------
+A. CORPUS
+--------------------------------------------------------------------------
+
+P: ¿Cómo habéis construido el corpus?
+R: Con un programa propio (OpenCV + MediaPipe Hands). MediaPipe localiza la
+   mano, recortamos un cuadrado de 224x224 centrado en ella y guardamos una
+   foto cada 0,35 s, solo si la mano se ha movido. Son 4 personas,
+   13 grabaciones y 7.100 fotos originales; con su espejo, 14.200.
+   Si insiste: una grabación es una persona, de una vez y en un mismo sitio.
+   Dentro de cada grabación hay dos tandas de luz (buena y escasa).
+
+P: ¿Cómo está organizado? ¿Qué estructura tienen las clases?
+R: Una carpeta por vocal (dataset/A ... dataset/U) y un CSV
+   (metadata/capturas/etiquetas.csv) con una fila por foto: nombre, etiqueta,
+   usuario, fecha_hora y sesión. La sesión es lo que nos permite repartir por
+   grabación.
+
+P: ¿Para qué el espejo (_flip)?
+R: Representa la otra mano (diestros y zurdos). Una foto y su espejo van
+   siempre al mismo conjunto: si una estuviera en Train y la otra en Test, la
+   red habría visto casi la misma foto. Por eso tampoco hay volteo horizontal
+   en el data augmentation, porque ya está en el corpus.
+
+P: ¿Están balanceadas las clases?
+R: Casi: E tiene 100 fotos originales más (jaume grabó 300). Lo compensamos
+   con class_weight="balanced", que da algo menos de peso en la pérdida a
+   cada foto de E. Al estar casi equilibradas, el accuracy es una métrica
+   válida.
+
+P: ¿Habéis limpiado los datos?
+R: Quitamos 21 fotos mal etiquetadas y 32 en las que MediaPipe no encuentra
+   la mano; sin la mano no se puede hacer la máscara para cambiar el fondo.
+   Con sus espejos son 106 imágenes menos: 14.094.
+
+P: ¿Por qué se captura a 224 y nuestra CNN entrena a 128?
+R: 224 es la entrada estándar de las redes de ImageNet (MobileNetV2 y
+   ResNet50). Para la nuestra, 128 px tienen 3 veces menos píxeles
+   (128² frente a 224²): entrena mucho más rápido en CPU y predice en tiempo
+   real. El meñique se sigue viendo bien a 128.
+
+
+--------------------------------------------------------------------------
+B. REPARTO Y EVALUACIÓN (la parte que más nos pueden apretar)
+--------------------------------------------------------------------------
+
+P: ¿Qué diferencia hay entre Train, Validación y Test?
+R: - Train (8.334): las fotos con las que la red ajusta sus pesos.
+   - Validación (1.790): fotos al azar de las mismas grabaciones que Train.
+     No cambia pesos, pero se mide al final de cada época y decide tres
+     cosas: con qué época nos quedamos, cuándo parar y cuándo bajar el
+     learning rate.
+   - Test (3.970): 4 grabaciones enteras (1 de jose, 1 de luis y 2 de nacho)
+     que la red no ve nunca al entrenar. Se mide una sola vez, al final.
+   Analogía: Train son los apuntes, Validación los ejercicios que hacemos
+   para saber si ya estamos listos, y Test el examen.
+
+P: ¿Por qué la v1 daba un 99,8 % y luego un 72 %?
+R: Por una fuga de datos. Repartíamos las fotos al azar
+   (train_test_split, 70/15/15, semilla 42) y, con una foto cada 0,35 s, dos
+   fotos seguidas de una grabación son casi idénticas. Casi cada foto de Test
+   tenía una gemela en Train: la red acertaba porque ya la había visto, no
+   porque generalizara. Con las grabaciones de nacho, que no había visto,
+   bajó al 71,8 %.
+   Ejemplo: A_luis_0030 cae en Train y A_luis_0031 en Test.
+
+P: ¿Cómo lo arreglasteis?
+R: Repartiendo por grabación: una grabación va entera a Test o no va. Así el
+   Test mide lo que pasa con una persona, luz y fondo nuevos, que es lo que
+   pasa en la demo. Con ese reparto (v3) la misma red dio un 74,1 %, y ahí
+   aparecieron los fallos reales.
+
+P: Si la validación tiene el mismo problema, ¿por qué sigue dando más del 99 %?
+R: Porque sus fotos son de las mismas grabaciones que Train y también tienen
+   gemelas. Lo sabemos y por eso no damos esa cifra como resultado: la usamos
+   solo para elegir la época. Probamos a validar con las 2 grabaciones de
+   jaume, pero eso las sacaba de Train y la v5 bajó al 72,7 %. Con tan pocas
+   grabaciones, compensa más usarlas para entrenar.
+
+P: ¿Por qué no validación cruzada (k-fold)?
+R: Cada entrenamiento tarda entre 1,5 y 7 horas en CPU (la v5, 2,5 h). Lo correcto sería un
+   k-fold por grabación (dejar una grabación fuera cada vez), pero con 13
+   grabaciones serían más de 30 horas por modelo. Lo dejamos como limitación.
+
+P: ¿Cuántas veces habéis entrenado cada modelo? ¿Es fiable la cifra?
+R: Una vez, con una semilla. Otra semilla podría mover la cifra unos puntos.
+   La diferencia de la v5 con los preentrenados (9-10 puntos) es mayor que
+   eso; entre la v4 y la v5 (3 puntos) estamos menos seguros, aunque en la
+   grabación de luis la v5 sube 16 puntos.
+
+P: ¿El Test de 3 personas es suficiente?
+R: Es pequeño, y lo decimos en el informe. Por eso damos también la cifra por
+   persona: la media de 95,1 % esconde que en la grabación de luis es 88,4 %.
+
+P: ¿Por qué jaume no está en Test?
+R: Sus 2 grabaciones aportan variedad a Train. En la v2 lo pusimos entero en
+   Test: bajó al 70,4 % y fue la primera señal de que el 99 % era falso.
+
+
+--------------------------------------------------------------------------
+C. ARQUITECTURA DE LA CNN PROPIA
+--------------------------------------------------------------------------
+
+P: Describid la red.
+R: Es estilo mini-VGG, con 4 bloques:
+   - bloque 1: 1 convolución de 32 filtros;
+   - bloque 2: 1 convolución de 64 filtros;
+   - bloque 3: 2 convoluciones de 128 filtros;
+   - bloque 4: 2 convoluciones de 256 filtros.
+   Todas son de 3x3 con padding "same". Detrás de cada convolución va
+   BatchNorm y ReLU, y cada bloque acaba en MaxPooling 2x2. Después vienen
+   GlobalAveragePooling, una capa densa de 128 con Dropout 0,4 y una softmax
+   de 5. En total, 1,16 M de parámetros. Es la misma red de la v1 a la v5:
+   entre versiones solo cambiaron los datos.
+
+P: ¿Qué es "estilo VGG"?
+R: VGG (Simonyan y Zisserman, 2015) es una red clásica que solo usa
+   convoluciones de 3x3 apiladas y pooling 2x2, y duplica los filtros cada
+   vez que reduce la imagen. Copiamos esa receta en pequeño.
+
+P: ¿Qué hace exactamente una convolución?
+R: Un filtro es una rejilla de 3x3 pesos que se desliza por la imagen. En
+   cada posición multiplica los 9 píxeles por sus 9 pesos y los suma (por
+   3 canales, 27 productos). El resultado es alto donde la zona se parece al
+   patrón del filtro, por ejemplo un borde vertical. Al recorrer toda la
+   imagen sale un mapa de 128x128 (padding "same" mantiene el tamaño). Cada
+   filtro da un mapa: 32 filtros dan 32 mapas. Los pesos no los ponemos
+   nosotros, la red los aprende.
+
+P: ¿Y el pooling? ¿Qué pasa de 128x128 a 64x64?
+R: MaxPooling 2x2 divide cada mapa en cuadrados de 2x2 y se queda con el
+   mayor. Ejemplo: [90, 5, 60, 200] da 200. El mapa pasa de 128x128 a 64x64.
+   Se pierde la posición exacta, pero se conserva "aquí aparecía el patrón".
+   Así la red tolera que la mano se mueva un poco y cada capa siguiente
+   cuesta 4 veces menos.
+
+P: ¿Filtros y bloques son independientes?
+R: Sí, son hiperparámetros que elegimos nosotros: podríamos poner 3 bloques
+   de 16 filtros u 8 bloques de 512. Seguimos la regla de VGG: cada vez que
+   el pooling divide el lado entre 2, duplicamos los filtros.
+
+P: ¿Por qué crecen los filtros si la imagen decrece?
+R: Al principio bastan pocos patrones simples (bordes, cambios de luz). Al
+   final hay muchas más combinaciones que distinguir: dedo doblado, puño,
+   meñique levantado... Duplicar los filtros mientras la imagen se reduce a
+   la cuarta parte mantiene el coste de cada capa parecido.
+
+P: ¿Por qué 3x3 y no 5x5 o 7x7?
+R: Dos 3x3 seguidas ven lo mismo que una 5x5 (un trozo de 5x5 de la
+   entrada), con 18 pesos en vez de 25 y con una ReLU más entre medias, así
+   que pueden representar formas más complejas.
+
+P: ¿Por qué 4 bloques? ¿Por qué dos convoluciones (x2) en los dos últimos?
+R: Por el campo receptivo, el trozo de foto que "ve" cada casilla. Tras
+   cada bloque es de 4, 10, 30 y 70 px. Con 4 bloques, cada casilla final ve
+   unos 70 px de una foto de 128: media mano, suficiente para ver la forma
+   entera de la vocal.
+   - Con 3 bloques vería unos 30 px, apenas un dedo.
+   - Con 5, el mapa final sería de 4x4 y perderíamos demasiado detalle.
+   El x2: la segunda convolución busca formas en lo que encontró la primera
+   y amplía el campo receptivo sin reducir más la imagen. Lo ponemos al final
+   porque ahí los mapas son pequeños y es barato.
+
+P: ¿Qué es GAP y por qué no Flatten?
+R: Al final hay 256 mapas de 8x8.
+   - GAP (Global Average Pooling) hace la media de cada mapa: salen
+     256 números, uno por filtro, que dicen cuánto aparece ese patrón en la
+     foto.
+   - Flatten pondría todos los valores en fila: 8·8·256 = 16.384 números.
+   Contra la capa densa de 128 neuronas son:
+   - con GAP, 256·128 = 33 mil pesos;
+   - con Flatten, 16.384·128 = 2,1 M pesos, el doble que toda nuestra red.
+   Con ~8.000 fotos, Flatten sobreajustaría. Además, a GAP le da igual en qué
+   casilla esté el patrón.
+   Ejemplo real (filtro 22 de la v5): en una I su mapa tiene media 1,24 y en
+   una A, 0,40. Ese número es el que llega a la capa densa, que combina los
+   256 para decidir la vocal.
+
+P: ¿De dónde salen los 1.162.213 parámetros?
+R: Una convolución tiene (3·3·canales de entrada·filtros) pesos.
+   - Primera capa: 3·3·3·32 = 864.
+   - Última convolución: 3·3·256·256 = 589.824, la mitad de la red.
+   - Capa densa: 256·128 + 128 = 32.896.
+   - Salida: 128·5 + 5 = 645.
+   - BatchNorm: 4 valores por filtro; 1.728 de ellos no se entrenan (son las
+     medias y varianzas móviles).
+   Las convoluciones no llevan bias porque BatchNorm ya suma su propio
+   desplazamiento.
+
+P: ¿Para qué sirve BatchNorm?
+R: Normaliza las salidas de cada capa (media 0, varianza 1, por lote) y
+   luego las reescala con dos parámetros que aprende. El entrenamiento es
+   más estable y rápido, y depende menos de la inicialización.
+
+P: ¿Por qué ReLU? ¿Y softmax?
+R: ReLU = max(0, x): barata y no se satura para valores positivos, así que
+   el gradiente no se apaga en redes profundas. Softmax, en la última capa,
+   convierte las 5 salidas en probabilidades que suman 1; la vocal es la de
+   mayor probabilidad.
+
+P: Si la imagen es en gris, ¿por qué entra con 3 canales?
+R: La foto gris se lee con 3 canales iguales para usar el mismo pipeline en
+   todos los modelos. Solo cuesta 576 pesos más en la primera capa.
+
+
+--------------------------------------------------------------------------
+D. ENTRENAMIENTO E HIPERPARÁMETROS
+--------------------------------------------------------------------------
+
+P: ¿Qué es una época? ¿Y un batch?
+R: Un batch son 32 fotos: la red las ve, calcula el error medio y actualiza
+   los pesos una vez. Una época es pasar por todo Train una vez:
+   8.334 / 32 = 261 actualizaciones. Al acabar cada época se mide Validación.
+   Máximo 60 épocas.
+
+P: ¿Qué función de pérdida usáis?
+R: Entropía cruzada categórica (SparseCategoricalCrossentropy): -log de la
+   probabilidad que la red da a la vocal correcta. Si da 0,9 a la correcta,
+   la pérdida es 0,105; si da 0,1, es 2,3. Castiga mucho equivocarse con
+   seguridad. "Sparse" porque las etiquetas son números (0 a 4) y no vectores
+   one-hot.
+
+P: ¿Por qué Adam y LR 5e-4?
+R: Adam ajusta el tamaño del paso de cada peso según cómo se han movido sus
+   gradientes; funciona bien sin mucho ajuste. 5e-4 es la mitad del valor por
+   defecto (1e-3): más estable con tanto data augmentation. Si se estanca,
+   ReduceLROnPlateau lo divide entre 2.
+
+P: ¿Cómo decidís cuándo parar?
+R: - EarlyStopping: para si la pérdida de validación no mejora en
+     10 épocas, y recupera los pesos de la mejor época.
+   - ReduceLROnPlateau: multiplica el LR por 0,5 si no mejora en 4 épocas
+     (mínimo 1e-6).
+   - ModelCheckpoint: guarda el mejor modelo.
+   La v5 tuvo su mejor época en la 57 de 60.
+   Si pregunta "¿y entrenar más?": quizá sacaría algo, pero la validación no
+   es fiable para decidirlo (tiene gemelas en Train).
+
+P: ¿Qué data augmentation hacéis y por qué esos valores?
+R: Cambios al azar a cada foto de Train en cada época, para imitar la
+   webcam: rotación ±36°, zoom ±15 %, traslación 8 %, brillo y
+   contraste ±30 %. Es como tener fotos nuevas sin grabarlas. Sin volteo,
+   porque el espejo ya está en el corpus. Solo se aplica en Train; Val y Test
+   se miden con la foto tal cual.
+
+P: ¿Cómo combatís el sobreajuste?
+R: Con varias cosas a la vez:
+   - L2 1e-4: suma 1e-4·Σw² a la pérdida y castiga los pesos grandes.
+   - SpatialDropout 0,15 en los bloques 3 y 4: apaga mapas enteros al azar.
+     El Dropout normal no sirve en mapas, porque los píxeles vecinos están
+     correlacionados.
+   - Dropout 0,4 en la capa densa: apaga el 40 % de neuronas en cada paso,
+     así ninguna puede depender de una sola.
+   - Data augmentation y GAP en lugar de Flatten.
+   Dropout y SpatialDropout solo actúan al entrenar; al predecir están
+   apagados.
+
+P: ¿Vuestra red sobreajusta?
+R: Validación 99,9 % y Test 95,1 %. Esa diferencia no es el sobreajuste
+   clásico (memorizar Train). Es cambio de dominio: Test son grabaciones con
+   otra luz, otro fondo u otra persona. Por eso el arreglo no fue más
+   regularización, sino quitarle a la red los atajos.
+
+
+--------------------------------------------------------------------------
+E. PREPROCESADO (lo que de verdad nos hizo mejorar)
+--------------------------------------------------------------------------
+
+P: ¿Qué es un "atajo"? ¿Qué atajos encontrasteis?
+R: Algo que permite acertar en Train sin aprender lo que queremos. Nos
+   encontramos dos:
+   - El fondo: en las grabaciones de luisluz cada vocal se grabó en un sitio
+     distinto, así que el fondo delataba la vocal.
+   - La luz: con el reparto por grabación (v3), E e I caían casi a cero en
+     la grabación de luis.
+
+P: ¿Qué es CLAHE y por qué en gris?
+R: Contrast Limited Adaptive Histogram Equalization. Divide la imagen en una
+   rejilla de 8x8 zonas y estira el contraste de cada una por separado. El
+   límite 3 evita amplificar el ruido. Así, una mano con luz fuerte y otra
+   en penumbra quedan parecidas. El gris quita el tono de piel y el color de
+   la luz; para la vocal importa la forma, no el color.
+   Ejemplo: en la v3 (color) luis daba 51,9 %; en la v5 (gris + CLAHE),
+   88,4 %.
+
+P: ¿Cómo cambiáis el fondo?
+R: MediaPipe da 21 puntos de la mano; con ellos hacemos una máscara de la
+   mano. A la mitad de las fotos de Train (al azar, en cada época) les
+   pegamos la mano sobre un fondo de un banco de 994: 594 reales con la mano
+   borrada y 400 sintéticos. Si el fondo cambia, deja de servir para adivinar
+   la vocal. Solo en Train.
+
+P: ¿Entonces la clasificación la hace MediaPipe?
+R: No. MediaPipe solo localiza la mano para recortarla (en la captura y en
+   la demo) y, al entrenar, da la máscara para cambiar fondos. La vocal la
+   decide la CNN a partir de los píxeles.
+
+P: La v4 (sin fondo) es mejor con nacho; ¿por qué la final es la v5?
+R: La v4 pone en negro todo lo que no es mano y depende de la máscara de
+   MediaPipe también al predecir: si la máscara falla, se pierde parte de la
+   mano. Además tardó 443 min en entrenar y en la grabación de luis se queda
+   en 71,9 % (v5: 88,4 %). En total, v5 95,1 % frente a 91,8 %.
+
+P: ¿Por qué cambiar una sola cosa en cada versión?
+R: Para saber a qué se debe cada mejora. v3 → v4 solo cambia el fondo;
+   v4 → v5, el gris con CLAHE y el cambio de fondo en lugar de borrarlo.
+
+
+--------------------------------------------------------------------------
+F. TRANSFER LEARNING Y COMPARACIÓN
+--------------------------------------------------------------------------
+
+P: ¿Qué es transfer learning?
+R: Reutilizar una red ya entrenada en otro problema. MobileNetV2 y ResNet50
+   se entrenaron con ImageNet (1,2 millones de fotos de 1.000 clases de
+   objetos). Quitamos su última capa y ponemos una nueva de 5 vocales:
+   GAP + Dropout 0,3 + softmax.
+
+P: ¿Qué entrenasteis exactamente de esas redes?
+R: Solo la última capa: 6.405 parámetros en MobileNetV2 y 10.245 en ResNet50.
+   El resto está congelado y se queda como venía de ImageNet. Eso se llama
+   feature extraction. Fine-tuning sería descongelar también los últimos
+   bloques y entrenarlos con un LR muy pequeño (p. ej. 1e-5); no lo hicimos.
+
+P: ¿Por qué gana vuestra CNN a dos redes mucho más grandes?
+R: No decimos que nuestra arquitectura sea mejor en general. En este
+   problema y con estas condiciones:
+   1) El gris con CLAHE quita la dependencia de la luz. Los preentrenados
+      van en color, porque así se entrenaron sus pesos, y sus rasgos cambian
+      con la luz y el fondo de cada grabación: ResNet50 baja al 78 % con
+      jose.
+   2) Su base congelada ve "objetos", no manos: nunca aprendió a fijarse en
+      el meñique.
+   3) Nuestra receta se ajustó en cinco versiones; la de ellos no.
+   Es una limitación de la comparación y la ponemos en el informe.
+
+P: ¿Es justa la comparación?
+R: En lo que controlamos, sí: mismas fotos, mismo reparto, mismos fondos
+   cambiados, mismos hiperparámetros (épocas, LR, batch, augmentation, class
+   weight). Cada red recibe su entrada natural: la nuestra 128 px en gris y
+   CLAHE; ellas 224 px en color con su preprocess_input (MobileNet escala a
+   [-1, 1]; ResNet50 pasa a BGR y resta la media de ImageNet).
+
+P: ¿Por qué ResNet50 gana en la grabación de luis (95,6 %)?
+R: Sus rasgos de ImageNet encajan bien con la luz y el fondo de esa
+   grabación, pero no generalizan igual en las otras: 78,2 % con jose y
+   83,5 % con nacho. Por eso miramos cada persona y no solo la media.
+
+P: ¿Qué haríais para mejorar los preentrenados?
+R: Fine-tuning de los últimos bloques con LR bajo, y probar a darles la
+   imagen en gris con CLAHE repetida en los 3 canales.
+
+
+--------------------------------------------------------------------------
+G. RESULTADOS, FALLOS Y LIMITACIONES
+--------------------------------------------------------------------------
+
+P: ¿Cuál es el fallo principal de la v5?
+R: Confunde la I con la A en la grabación de luis: 54 de 200 I salen como A.
+   Las dos son un puño y solo se diferencian en el meñique levantado. Si el
+   meñique queda tapado o en sombra, son casi iguales.
+
+P: ¿Cómo se lee la matriz de confusión?
+R: Filas: vocal real. Columnas: vocal predicha. La diagonal son los
+   aciertos; fuera de ella, los fallos. La fila I, columna A, de la
+   grabación de luis vale 54.
+
+P: ¿Por qué solo accuracy y no precision/recall?
+R: Las clases están equilibradas y todos los fallos cuestan lo mismo, así
+   que el accuracy es representativo. La matriz de confusión ya enseña el
+   recall de cada vocal: la diagonal dividida por el total de su fila.
+
+P: ¿Qué mejoraríais con más tiempo?
+R: 1) Más grabaciones variadas: más personas, sitios y luces. Es lo que más
+      ayudaría.
+   2) Varias semillas y k-fold por grabación para tener barras de error.
+   3) Una validación de grabaciones independientes.
+   4) Fine-tuning de los preentrenados.
+   5) Más datos de I y A con el meñique visible.
+
+P: ¿Qué habéis aprendido?
+R: Que la cifra depende más de cómo se reparten los datos que del modelo.
+   Con fotos de la misma grabación en Train y Test cualquier red parece
+   perfecta. Hay que mirar los resultados por persona y por vocal y buscar
+   qué atajo está usando la red.
+
+
+--------------------------------------------------------------------------
+H. DEMO
+--------------------------------------------------------------------------
+
+P: ¿Cómo funciona la demo?
+R: Para cada fotograma de la webcam:
+   1) MediaPipe encuentra la mano y la recortamos.
+   2) La pasamos a gris con CLAHE y a 128 px, igual que al entrenar.
+   3) La CNN da 5 probabilidades.
+   4) Hacemos la media de los últimos 5 fotogramas para que no parpadee.
+   5) Si la más probable no llega al 80 %, mostramos "?".
+   La red predice en un hilo aparte, así el vídeo no se congela.
+
+P: ¿Por qué un umbral de 0,8?
+R: Lo medimos en el Test: con 0,8 la v5 sigue mostrando el 95 % de sus
+   aciertos y oculta más de la mitad de sus fallos
+   (resultados/evaluacion/sesiones/umbral.csv).
+
+P: ¿Qué pasa si hago un gesto que no es una vocal?
+R: Softmax siempre reparte el 100 % entre las 5 vocales, así que no sabe
+   decir "nada". El umbral lo mitiga: un gesto raro suele dar probabilidades
+   repartidas y sale "?". La solución completa sería una sexta clase "otro"
+   con fotos de gestos que no son vocales.
+
+
+==========================================================================
+PARTE 2. CONCEPTOS QUE HAY QUE SABER (con su ejemplo en el proyecto)
+==========================================================================
+
+Tensor / forma
+   Bloque de números con varias dimensiones.
+   Nuestra entrada: 128x128x3 (alto, ancho, canales).
+
+Filtro (kernel)
+   Rejilla de pesos que busca un patrón.
+   Nuestros filtros son de 3x3; el bloque 1 tiene 32.
+
+Mapa de activación
+   Salida de un filtro: dónde aparece su patrón.
+   El filtro 22 de la v5 se enciende con el meñique de la I.
+
+Padding "same"
+   Rellenar el borde con ceros para que la salida tenga el mismo tamaño.
+   Una convolución con 128x128 de entrada da 128x128.
+
+Campo receptivo
+   Trozo de la imagen original que influye en una casilla.
+   El nuestro llega a unos 70 px tras 4 bloques.
+
+Pooling (MaxPooling)
+   Reducir el mapa quedándose con el máximo de cada zona.
+   2x2: de 128 a 64.
+
+GAP / Flatten
+   GAP hace la media de cada mapa; Flatten los pone todos en fila.
+   256 números frente a 16.384.
+
+Capa densa
+   Cada neurona conectada con todas las entradas.
+   Dense 128, y luego Dense 5 con softmax.
+
+ReLU / Softmax
+   ReLU = max(0, x). Softmax convierte la salida en probabilidades.
+   Ejemplo de salida: A 0,02, E 0,01, I 0,95, O 0,01, U 0,01.
+
+BatchNorm
+   Normaliza las activaciones por lote.
+   Va detrás de cada convolución.
+
+Parámetro / hiperparámetro
+   Un parámetro lo aprende la red (los pesos). Un hiperparámetro lo elegimos
+   nosotros.
+   Nuestra red tiene 1,16 M de parámetros; LR 5e-4, batch 32 y nº de
+   filtros son hiperparámetros.
+
+Backpropagation / gradiente
+   Calcular cuánto contribuye cada peso al error, para corregirlo en la
+   dirección que lo reduce. Lo hace Keras en cada batch.
+
+Época / batch / iteración
+   Iteración: una actualización con un batch. Época: pasar por todo Train.
+   261 iteraciones de 32 fotos = 1 época.
+
+Función de pérdida
+   Número que mide cuánto se equivoca la red.
+   Usamos entropía cruzada: 0,105 si da 0,9 a la correcta.
+
+Optimizador / learning rate
+   Cómo se mueven los pesos y cuánto en cada paso.
+   Adam con 5e-4, que baja a la mitad si se estanca.
+
+Overfitting / underfitting
+   Overfitting: memoriza Train y falla en lo nuevo. Underfitting: ni
+   siquiera aprende Train.
+   Lo vigilamos comparando Train, Val y Test.
+
+Regularización
+   Técnicas contra el overfitting.
+   L2, Dropout, SpatialDropout y data augmentation.
+
+Data augmentation
+   Variaciones aleatorias de las fotos de Train.
+   Rotación ±36°, zoom, traslación, brillo y contraste.
+
+Fuga de datos (data leakage)
+   Que Test contenga información de Train.
+   Las fotos gemelas de la v1 (99,8 % falso).
+
+Atajo (shortcut learning)
+   Acertar por una pista que no es la que queremos.
+   El fondo de luisluz delataba la vocal.
+
+Cambio de dominio
+   Datos de prueba distintos a los de entrenamiento (otra luz, persona o
+   fondo).
+   La grabación de luis.
+
+Estratificar
+   Repartir manteniendo la proporción de cada grupo.
+   La v1 estratificaba por vocal y persona.
+
+Validación cruzada (k-fold)
+   Entrenar k veces dejando fuera una parte distinta cada vez.
+   No la hicimos (coste); sería por grabación.
+
+Semilla
+   Número que fija lo aleatorio para poder repetir el resultado.
+   42; una sola semilla por modelo.
+
+Accuracy
+   Aciertos / total.
+   v5: 95,1 % en Test.
+
+Matriz de confusión
+   Tabla real x predicha.
+   I → A: 54 de 200 en la grabación de luis.
+
+Precision / recall
+   Precision: de las predichas como X, cuántas lo eran. Recall: de las X
+   reales, cuántas encontró.
+   Recall de la I en la grabación de luis: (200 - fallos) / 200.
+
+Transfer learning
+   Reutilizar una red preentrenada.
+   MobileNetV2 y ResNet50 con pesos de ImageNet.
+
+Feature extraction / fine-tuning
+   Feature extraction: base congelada, solo se entrena la cabecera.
+   Fine-tuning: también se reentrenan capas de la base.
+   Nosotros hicimos feature extraction.
+
+ImageNet
+   Base de 1,2 M de fotos y 1.000 clases de objetos.
+   De ahí vienen los pesos de los preentrenados.
+
+CLAHE
+   Ecualización de contraste por zonas con límite.
+   Rejilla 8x8, límite 3.
+
+MediaPipe Hands
+   Detector de Google que da 21 puntos de la mano.
+   Sirve para el recorte y la máscara de fondos, no para clasificar.
+
+Inferencia
+   Usar el modelo ya entrenado para predecir.
+   La demo, en tiempo real.
+
+
+==========================================================================
+PARTE 3. CIFRAS CLAVE
+==========================================================================
+
+Corpus
+   4 personas, 13 grabaciones, 7.100 fotos originales, 14.200 con espejo.
+   Excluidas: 21 mal etiquetadas y 32 sin mano.
+   Train 8.334 · Val 1.790 · Test 3.970 (4 grabaciones: jose 1, luis 1,
+   nacho 2).
+
+CNN propia
+   4 bloques: 32, 64, 2x128, 2x256 filtros 3x3.
+   GAP + Dense 128 + softmax 5.
+   1.162.213 parámetros. Entrada 128 px.
+   Campo receptivo final ~70 px. GAP: 33 mil pesos frente a 2,1 M con
+   Flatten.
+
+Entrenamiento
+   Adam, LR 5e-4, batch 32, máx. 60 épocas.
+   EarlyStopping 10, ReduceLR x0,5 tras 4.
+   L2 1e-4, SpatialDropout 0,15, Dropout 0,4, class_weight balanced.
+   Augmentation: rotación ±36°, zoom ±15 %, traslación 8 %, brillo y
+   contraste ±30 %.
+   v5: gris + CLAHE (8x8, límite 3) y el fondo cambiado en el 50 % de Train
+   (banco de 994).
+
+Resultados (Test por grabación, %)
+
+   Modelo          Test   jose   luis   nacho   Parám.   min
+   v1 (al azar)     –      –      –     71,8    1,16 M   161
+   v3               74,1  100,0   51,9   72,2   1,16 M   104
+   v4 (sin fondo)   91,8   99,2   71,9   98,2   1,16 M   443
+   v5 (final)       95,1   98,8   88,4   96,7   1,16 M   153
+   MobileNetV2      86,1   90,4   84,1   84,9   2,26 M    84
+   ResNet50         85,2   78,2   95,6   83,5   23,6 M   234
+
+   v1 en su propio Test (al azar): 99,8 %.
+   v2 (jaume entero en Test): 70,4 %.
+
+Demo
+   Umbral 0,8, media de 5 fotogramas, inferencia en un hilo aparte.

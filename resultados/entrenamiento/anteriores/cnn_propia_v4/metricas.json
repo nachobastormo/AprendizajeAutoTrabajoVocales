@@ -1,0 +1,194 @@
+{
+  "modelo": "cnn_propia",
+  "version": 4,
+  "fecha_entrenamiento": "2026-12-18T19:18:36",
+  "estrategia": "desde_cero",
+  "descripcion": "Como la v3 (mismo reparto) con el fondo quitado: todo lo que no es mano va a negro con una máscara hecha a partir de los puntos de MediaPipe. Solo cambia eso.",
+  "hiperparametros": {
+    "epocas_max": 60,
+    "epocas_ejecutadas": 60,
+    "mejor_epoca_val_loss": 60,
+    "batch_size": 32,
+    "learning_rate_inicial": 0.0005,
+    "tamano_imagen": [
+      128,
+      128
+    ],
+    "split": {
+      "archivo": "metadata/generados/splits/sesiones_sin_fondo.csv",
+      "persona_test": null,
+      "sesiones_test": [
+        "jose_20261129_162002",
+        "luis_20261202_110552"
+      ]
+    },
+    "data_augmentation": true,
+    "class_weight_balanced": true,
+    "semilla": 42,
+    "patience_early_stopping": 10,
+    "patience_reduce_lr": 4,
+    "factor_reduce_lr": 0.5,
+    "min_learning_rate": 1e-06,
+    "metrica_monitorizada": "val_loss",
+    "augmentation": {
+      "rotacion": 0.1,
+      "zoom": 0.15,
+      "traslacion": 0.08,
+      "brillo": 0.3,
+      "contraste": 0.3
+    },
+    "arquitectura": {
+      "bloques": [
+        [
+          32,
+          1,
+          0.0
+        ],
+        [
+          64,
+          1,
+          0.0
+        ],
+        [
+          128,
+          2,
+          0.15
+        ],
+        [
+          256,
+          2,
+          0.15
+        ]
+      ],
+      "tamano_kernel": 3,
+      "tamano_pool": 2,
+      "regularizacion_l2": 0.0001,
+      "unidades_densa": 128,
+      "dropout_densa": 0.4
+    },
+    "imagen": "sin_fondo",
+    "solo_con_mano": true,
+    "fotos_excluidas": null,
+    "sesiones_excluidas": [
+      "nacho_20261218_150911",
+      "nacho_20261218_151531"
+    ]
+  },
+  "dataset": {
+    "num_train": 8344,
+    "num_val": 1792,
+    "num_test": 2000,
+    "clases": [
+      "A",
+      "E",
+      "I",
+      "O",
+      "U"
+    ]
+  },
+  "parametros": {
+    "parametros_totales": 1162213,
+    "parametros_entrenables": 1160485,
+    "parametros_no_entrenables": 1728
+  },
+  "tiempo_entrenamiento_seg": 26589.37,
+  "tiempo_entrenamiento_min": 443.16,
+  "mejor_val_loss": 0.06289053708314896,
+  "mejor_val_accuracy": 0.99609375,
+  "test_loss": 0.5157279372215271,
+  "test_accuracy": 0.8554999828338623,
+  "test_f1_macro": 0.8583948508245254,
+  "test_f1_weighted": 0.8583948508245253,
+  "errores_AEO": {
+    "A_como_E": 0,
+    "E_como_A": 55,
+    "A_como_O": 0,
+    "O_como_A": 27,
+    "E_como_O": 62,
+    "O_como_E": 0,
+    "total_errores_AEO": 144,
+    "total_errores_globales": 289
+  },
+  "matriz_confusion": [
+    [
+      397,
+      0,
+      0,
+      0,
+      3
+    ],
+    [
+      55,
+      282,
+      1,
+      62,
+      0
+    ],
+    [
+      82,
+      0,
+      315,
+      0,
+      3
+    ],
+    [
+      27,
+      0,
+      0,
+      373,
+      0
+    ],
+    [
+      41,
+      0,
+      15,
+      0,
+      344
+    ]
+  ],
+  "reporte_por_clase": {
+    "A": {
+      "precision": 0.659468438538206,
+      "recall": 0.9925,
+      "f1-score": 0.7924151696606786,
+      "support": 400.0
+    },
+    "E": {
+      "precision": 1.0,
+      "recall": 0.705,
+      "f1-score": 0.8269794721407625,
+      "support": 400.0
+    },
+    "I": {
+      "precision": 0.9516616314199395,
+      "recall": 0.7875,
+      "f1-score": 0.8618331053351573,
+      "support": 400.0
+    },
+    "O": {
+      "precision": 0.8574712643678161,
+      "recall": 0.9325,
+      "f1-score": 0.8934131736526946,
+      "support": 400.0
+    },
+    "U": {
+      "precision": 0.9828571428571429,
+      "recall": 0.86,
+      "f1-score": 0.9173333333333333,
+      "support": 400.0
+    },
+    "accuracy": 0.8555,
+    "macro avg": {
+      "precision": 0.8902916954366209,
+      "recall": 0.8554999999999999,
+      "f1-score": 0.8583948508245254,
+      "support": 2000.0
+    },
+    "weighted avg": {
+      "precision": 0.8902916954366209,
+      "recall": 0.8555,
+      "f1-score": 0.8583948508245253,
+      "support": 2000.0
+    }
+  }
+}

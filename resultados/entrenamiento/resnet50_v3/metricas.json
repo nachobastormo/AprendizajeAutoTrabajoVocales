@@ -1,0 +1,172 @@
+{
+  "modelo": "resnet50",
+  "version": 3,
+  "fecha_entrenamiento": "2026-12-19T22:28:17",
+  "estrategia": "feature_extraction",
+  "descripcion": "Para compararlos con cnn_propia v5: mismas fotos y reparto, mismos hiperparámetros y la mitad de las fotos de Train con otro fondo del banco. La foto va en color y no en gris con CLAHE, porque los pesos de ImageNet se aprendieron en color.",
+  "hiperparametros": {
+    "epocas_max": 60,
+    "epocas_ejecutadas": 60,
+    "mejor_epoca_val_loss": 53,
+    "batch_size": 32,
+    "learning_rate_inicial": 0.0005,
+    "tamano_imagen": [
+      224,
+      224
+    ],
+    "split": {
+      "archivo": "metadata/generados/splits/sesiones_preentrenados.csv",
+      "persona_test": null,
+      "sesiones_test": [
+        "jose_20261129_162002",
+        "luis_20261202_110552"
+      ]
+    },
+    "imagen": "original",
+    "solo_con_mano": true,
+    "fotos_excluidas": "metadata/capturas/fotos_excluidas.csv",
+    "sesiones_excluidas": [
+      "nacho_20261218_150911",
+      "nacho_20261218_151531"
+    ],
+    "fondos_aleatorios": 0.5,
+    "num_fondos": 994,
+    "data_augmentation": true,
+    "class_weight_balanced": true,
+    "semilla": 42,
+    "patience_early_stopping": 10,
+    "patience_reduce_lr": 4,
+    "factor_reduce_lr": 0.5,
+    "min_learning_rate": 1e-06,
+    "metrica_monitorizada": "val_loss",
+    "augmentation": {
+      "rotacion": 0.1,
+      "zoom": 0.15,
+      "traslacion": 0.08,
+      "brillo": 0.3,
+      "contraste": 0.3
+    },
+    "arquitectura": {
+      "pesos": "imagenet",
+      "entrenar_base": false,
+      "dropout_cabecera": 0.3
+    }
+  },
+  "dataset": {
+    "num_train": 8334,
+    "num_val": 1790,
+    "num_test": 2000,
+    "clases": [
+      "A",
+      "E",
+      "I",
+      "O",
+      "U"
+    ]
+  },
+  "parametros": {
+    "parametros_totales": 23597957,
+    "parametros_entrenables": 10245,
+    "parametros_no_entrenables": 23587712
+  },
+  "tiempo_entrenamiento_seg": 14025.13,
+  "tiempo_entrenamiento_min": 233.75,
+  "mejor_val_loss": 0.029255054891109467,
+  "mejor_val_accuracy": 0.9938547611236572,
+  "test_loss": 0.3499383330345154,
+  "test_accuracy": 0.8690000176429749,
+  "test_f1_macro": 0.8711879365182721,
+  "test_f1_weighted": 0.871187936518272,
+  "errores_AEO": {
+    "A_como_E": 1,
+    "E_como_A": 6,
+    "A_como_O": 8,
+    "O_como_A": 0,
+    "E_como_O": 1,
+    "O_como_E": 0,
+    "total_errores_AEO": 16,
+    "total_errores_globales": 262
+  },
+  "matriz_confusion": [
+    [
+      372,
+      1,
+      19,
+      8,
+      0
+    ],
+    [
+      6,
+      292,
+      101,
+      1,
+      0
+    ],
+    [
+      6,
+      0,
+      313,
+      0,
+      81
+    ],
+    [
+      0,
+      0,
+      0,
+      400,
+      0
+    ],
+    [
+      0,
+      0,
+      39,
+      0,
+      361
+    ]
+  ],
+  "reporte_por_clase": {
+    "A": {
+      "precision": 0.96875,
+      "recall": 0.93,
+      "f1-score": 0.9489795918367347,
+      "support": 400.0
+    },
+    "E": {
+      "precision": 0.9965870307167235,
+      "recall": 0.73,
+      "f1-score": 0.8427128427128427,
+      "support": 400.0
+    },
+    "I": {
+      "precision": 0.663135593220339,
+      "recall": 0.7825,
+      "f1-score": 0.7178899082568807,
+      "support": 400.0
+    },
+    "O": {
+      "precision": 0.9779951100244498,
+      "recall": 1.0,
+      "f1-score": 0.9888751545117429,
+      "support": 400.0
+    },
+    "U": {
+      "precision": 0.8167420814479638,
+      "recall": 0.9025,
+      "f1-score": 0.8574821852731591,
+      "support": 400.0
+    },
+    "accuracy": 0.869,
+    "macro avg": {
+      "precision": 0.8846419630818951,
+      "recall": 0.869,
+      "f1-score": 0.8711879365182721,
+      "support": 2000.0
+    },
+    "weighted avg": {
+      "precision": 0.8846419630818952,
+      "recall": 0.869,
+      "f1-score": 0.871187936518272,
+      "support": 2000.0
+    }
+  }
+}
